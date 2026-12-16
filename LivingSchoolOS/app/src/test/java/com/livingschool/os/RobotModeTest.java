@@ -37,13 +37,24 @@ public class RobotModeTest {
         assertTrue(n.update(ranges("NO ECHO"),new TabletVision.PersonPose(.75f,.9f,.5f,.6f,1975),1975).stopped());
         assertTrue(n.update(null,new TabletVision.PersonPose(.75f,.9f,.5f,.6f,2000),2000).stopped());
     }
+    @Test public void followCorrectsSmallCenterError(){
+        FollowNavigator n=new FollowNavigator();n.start();RobotTelemetry.Sample s=ranges("120 cm");
+        for(int t=1000;t<=1400;t+=200)n.update(s,new TabletVision.PersonPose(.53f,.9f,.5f,.6f,t),t);
+        FollowNavigator.Output small=n.update(s,new TabletVision.PersonPose(.53f,.9f,.5f,.6f,1600),1600);
+        assertTrue(small.left>0f&&small.right<0f);
+        FollowNavigator.Output powered=FollowNavigator.atConfiguredPower(small);
+        assertTrue(Math.max(Math.abs(powered.left),Math.abs(powered.right))>0f);
+        assertTrue(Math.max(Math.abs(powered.left),Math.abs(powered.right))<.70f);
+    }
     @Test public void followPowerScaling(){
         FollowNavigator.Output straight=FollowNavigator.atConfiguredPower(new FollowNavigator.Output(.12f,.12f,"straight"));
         assertEquals(.40f,straight.left,.001f);assertEquals(.40f,straight.right,.001f);
         FollowNavigator.Output turn=FollowNavigator.atConfiguredPower(new FollowNavigator.Output(.18f,-.18f,"turn"));
-        assertEquals(.70f,turn.left,.001f);assertEquals(-.70f,turn.right,.001f);
+        assertEquals(.18f,turn.left,.001f);assertEquals(-.18f,turn.right,.001f);
+        FollowNavigator.Output maxTurn=FollowNavigator.atConfiguredPower(new FollowNavigator.Output(.9f,-.9f,"turn"));
+        assertEquals(.70f,maxTurn.left,.001f);assertEquals(-.70f,maxTurn.right,.001f);
         FollowNavigator.Output corrected=FollowNavigator.atConfiguredPower(FollowNavigator.swapLeftRight(turn));
-        assertEquals(-.70f,corrected.left,.001f);assertEquals(.70f,corrected.right,.001f);
+        assertEquals(-.18f,corrected.left,.001f);assertEquals(.18f,corrected.right,.001f);
         FollowNavigator.Output reverse=FollowNavigator.swapLeftRight(new FollowNavigator.Output(-.4f,-.4f,"reverse"));
         assertEquals(-.4f,reverse.left,.001f);assertEquals(-.4f,reverse.right,.001f);
     }

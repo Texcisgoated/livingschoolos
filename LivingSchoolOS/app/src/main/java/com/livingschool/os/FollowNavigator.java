@@ -5,13 +5,14 @@ public final class FollowNavigator {
     // Hold a 40 cm sonar margin to keep the requested 30 cm minimum after
     // sensor latency and braking distance. Unknown range is treated as unsafe.
     private static final float MIN_FOLLOW_GAP_CM=40f;
+    private static final float CENTER_TOLERANCE=0.025f;
     public static final class Output {
         public final float left,right; public final String reason;
         public Output(float l,float r,String why){left=l;right=r;reason=why;}
         public boolean stopped(){return left==0f&&right==0f;}
     }
     /** Scales active follow outputs to 40% straight power and 70% while steering. */
-    public static Output atConfiguredPower(Output output){float peak=Math.max(Math.abs(output.left),Math.abs(output.right));boolean turning=peak>0.001f&&(output.left*output.right<0f||Math.abs(output.left-output.right)>0.035f);float target=peak==0f?0f:turning?0.70f:0.40f;float scale=peak==0f?0f:target/peak;return new Output(output.left*scale,output.right*scale,output.reason);}
+    public static Output atConfiguredPower(Output output){float peak=Math.max(Math.abs(output.left),Math.abs(output.right));boolean turning=peak>0.001f&&(output.left*output.right<0f||Math.abs(output.left-output.right)>0.035f);float target=peak==0f?0f:turning?0.70f:0.40f;float scale=peak==0f?0f:turning?Math.min(1f,target/peak):target/peak;return new Output(output.left*scale,output.right*scale,output.reason);}
     /** Remaps steering direction for the tablet front-camera follow orientation; throttle remains unchanged. */
     public static Output swapLeftRight(Output output){return new Output(output.right,output.left,output.reason);}
     private boolean active,locked,lost;
@@ -45,11 +46,12 @@ public final class FollowNavigator {
         if(s.frontCm<=MIN_FOLLOW_GAP_CM)return stop("nearby person or obstacle inside "+Math.round(MIN_FOLLOW_GAP_CM)+" cm safety margin");
         if((s.leftEcho&&s.leftCm<28f)||(s.rightEcho&&s.rightCm<28f))return stop("nearby side obstacle; holding position");
         float error=filteredX-.5f;
-        if(Math.abs(error)>.16f){
+        if(Math.abs(error)>CENTER_TOLERANCE){
             boolean right=error>0;
             float side=right?s.rightCm:s.leftCm;boolean sideEcho=right?s.rightEcho:s.leftEcho;
             if((sideEcho&&side<45f)||(s.rearEcho&&s.rearCm<45f))return stop("target off-center; nearby turn obstacle");
-            return right?new Output(.18f,-.18f,"turning right to center person · 70%"):new Output(-.18f,.18f,"turning left to center person · 70%");
+            float turn=Math.max(.10f,Math.min(.70f,Math.abs(error)*2.5f));
+            return right?new Output(turn,-turn,"turning right to center person"):new Output(-turn,turn,"turning left to center person");
         }
         float speed=s.frontEcho?Math.max(.08f,Math.min(.18f,.08f+Math.max(0f,s.frontCm-MIN_FOLLOW_GAP_CM)*.0004f)):.16f;
         float steer=Math.max(-.35f,Math.min(.35f,error*1.25f));
