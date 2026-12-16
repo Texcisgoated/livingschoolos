@@ -1,0 +1,8 @@
+bool camera_enabled
+bool valid_observation
+bool face_present
+bool searching
+bool sleeping
+int64 last_face_ms
+int64 absence_started_ms
+string sleep_block_reason

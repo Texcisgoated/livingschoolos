@@ -1,0 +1,28 @@
+[Unit]
+Description=LivingSchoolOS English Commentator CPU speech worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/living-school-ai
+ExecStart=%h/living-school-ai/.venv-commentator/bin/python %h/living-school-ai/backend/commentator_worker.py
+Restart=on-failure
+RestartSec=5
+Environment=CUDA_VISIBLE_DEVICES=
+Environment=OMNIVOICE_PORT=3900
+Environment=OMNIVOICE_THREADS=2
+Environment=OMNIVOICE_NUM_STEPS=8
+Environment=OMNIVOICE_MAX_SECONDS=5
+Environment=HF_HUB_OFFLINE=1
+Environment=OMP_NUM_THREADS=2
+Environment=MKL_NUM_THREADS=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+MemoryMax=6G
+CPUQuota=200%
+
+[Install]
+WantedBy=default.target

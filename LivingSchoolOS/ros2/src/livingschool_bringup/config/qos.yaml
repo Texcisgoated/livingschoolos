@@ -1,0 +1,6 @@
+livingschool:
+  qos:
+    state_depth: 10
+    audio_depth: 4
+    reliable_commands: true
+    best_effort_sensor_data: true

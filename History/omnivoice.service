@@ -1,0 +1,26 @@
+[Unit]
+Description=LivingSchoolOS OmniVoice experimental CPU TTS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/living-school-ai
+ExecStart=%h/living-school-ai/.venv-omnivoice/bin/python %h/living-school-ai/backend/omnivoice_tts_worker.py
+Restart=on-failure
+RestartSec=5
+Environment=OMNIVOICE_PORT=3900
+Environment=OMNIVOICE_NUM_STEPS=8
+Environment=OMNIVOICE_THREADS=2
+Environment=OMP_NUM_THREADS=2
+Environment=MKL_NUM_THREADS=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/living-school-ai/tmp %h/.cache/huggingface
+MemoryMax=4G
+CPUQuota=200%
+
+[Install]
+WantedBy=default.target

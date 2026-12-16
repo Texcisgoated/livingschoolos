@@ -1,0 +1,44 @@
+package com.livingschool.os;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class RobotModeTest {
+    RobotTelemetry telemetry=new RobotTelemetry();
+    RobotTelemetry.Sample ranges(String front){
+        telemetry.accept("Front: "+front+" | Back: NO ECHO | Left: 99 cm | Right: NO ECHO cm",1000);
+        return telemetry.latest();
+    }
+    @Test public void sonar(){
+        RobotTelemetry.Sample s=ranges("42.6 cm");
+        assertEquals(42.6f,s.frontCm,.01f);
+        assertFalse(s.rearEcho);
+        telemetry.accept("Front: 40 | Back: 60 | Left: 90 | Right: invalid",2000);
+        assertSame(s,telemetry.latest());
+        assertFalse(s.fresh(2900));
+        telemetry.clear();assertNull(telemetry.latest());
+    }
+    @Test public void navigation(){
+        AutonomousNavigator n=new AutonomousNavigator();
+        assertTrue(n.update(null,1000,false).stopped());
+        assertFalse(n.update(ranges("150 cm"),1100,false).stopped());
+        assertTrue(n.update(telemetry.latest(),3000,false).stopped());
+        assertTrue(n.update(ranges("20 cm"),1100,false).left<=0 || n.update(telemetry.latest(),1100,false).right<=0);
+    }
+    @Test public void tracking(){
+        FollowNavigator n=new FollowNavigator();n.start();
+        RobotTelemetry.Sample s=ranges("120 cm");
+        assertTrue(n.update(s,null,1000).stopped());
+        for(int t=1000;t<=1400;t+=200)
+            assertTrue(n.update(s,new TabletVision.PersonPose(.75f,.9f,t),t).stopped());
+        FollowNavigator.Output o=n.update(s,new TabletVision.PersonPose(.75f,.9f,1600),1600);
+        assertTrue(o.left>0&&o.right<0);
+        assertTrue(n.update(s,null,1800).stopped());
+        assertTrue(n.update(ranges("25 cm"),new TabletVision.PersonPose(.75f,.9f,1900),1900).stopped());
+        assertTrue(n.update(null,new TabletVision.PersonPose(.75f,.9f,2000),2000).stopped());
+    }
+    @Test public void commands(){
+        String[] words={"Turn left.","Turn right","Turn around!","turn three sixty","move forward","move backwards"};
+        String[] keys={"left","right","around","360","forward","back"};
+        for(int i=0;i<words.length;i++)assertEquals(keys[i],VoicePhrase.parse(words[i]));
+        assertEquals("",VoicePhrase.parse("do not turn around"));
+    }
+}

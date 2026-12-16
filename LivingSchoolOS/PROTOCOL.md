@@ -1,0 +1,9 @@
+# Gateway WebSocket protocol
+
+Connect to `wss://aichat.laskify.com/session` or local `wss://192.0.2.174:8443/session` with `Authorization: Bearer <app credential>`. A successful upgrade sends a compact JSON `session` event containing a random session token and expiry. Reconnect with the app credential after a disconnect. Unauthorized upgrades receive plain `404 Not Found`.
+
+Commands and events use compact UTF-8 JSON with a `type` field and a unique `id` for requests. Implemented request types include `chat` (text), `stats`, `transcribe`, `tts`, `voice`, `vision`, `camera.subscribe`, `camera.config`, `cancel` and heartbeat `ping`/`pong`. The server returns the matching `id`, status or error and any result metadata. Audio and JPEG are sent as binary WebSocket messages, preceded by JSON metadata identifying the request and media type. Consult `backend/gateway.js` and `NetClient.java` for exact field names. Do not put secrets in request IDs, URLs, diagnostic output or payload metadata.
+
+The server limits frame size, request rate and queue depth. Voice has priority over image work; camera preview is throttled to 5 FPS by default and image analysis is off until explicitly enabled. Requests may be cancelled while queued. Idle heartbeat, disconnect handling, a 30-minute session expiry and key rotation require a fresh authenticated handshake. Separate HTTP calls require a session bearer token. The restricted camera key is accepted only on camera upload/configuration and HuskyLens event routes.
+
+Session revocation is available to the server administrator from loopback using the existing admin credential and `/session/revoke`. Revoking or replacing the app credential closes existing sessions. The app then retries with exponential backoff. A revoked credential must be replaced in `private/app.token` and the APK rebuilt.

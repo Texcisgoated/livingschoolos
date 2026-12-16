@@ -1,0 +1,6 @@
+string request_id
+string input_language
+string response_language
+string dialect
+float32 confidence
+bool explicit_selection

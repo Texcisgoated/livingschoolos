@@ -1,0 +1,11 @@
+# Phase 1.5 server and Cloudflare configuration
+
+The original AI backend remains on HTTPS port 8443 in `/home/emivisian/living-school-ai`. `backend/gateway.js` adds the private `/session` WebSocket route, restricted camera routes, session authentication, priority queue and bounded processing. Model installations were not replaced. `CAMERA_ENABLED=0` keeps analysis disabled by default. The original system `cloudflared.service` and its tunnel were left intact.
+
+A dedicated remotely managed Cloudflare tunnel named `living-school-ai` serves only `aichat.laskify.com` and points to `https://192.0.2.174:8443`. Its origin configuration uses the existing server certificate as a CA pool and verifies `texco`; `noTLSVerify` is false. The tunnel runs as a user service `living-school-ai-tunnel.service`. A proxied CNAME routes the hostname to that tunnel. A hostname-specific Cloudflare cache bypass rule prevents response caching. No router port was forwarded. Public DNS remains resolvable, but unauthenticated HTTP and WebSocket requests return generic 404 responses without a site or redirect.
+
+Private files on the server: `auth/app.token`, `auth/camera.token`, `auth/tunnel.token`, and the existing backend admin token. Limit file access to the service account. Do not print these values or add them to source control. The user service has `Linger=no`; it restarts automatically while the user's systemd manager exists, but may not start after a reboot until the user logs in. `loginctl enable-linger emivisian` would be a privileged system-wide change and was not applied.
+
+## Rollback
+
+Stop and disable `systemctl --user disable --now living-school-ai-tunnel.service`. In Cloudflare, delete only the dedicated `aichat.laskify.com` CNAME, `living-school-ai` tunnel and its hostname-specific cache rule (IDs are in the local Phase 1.5 report). Restore the backed-up Phase 1 `backend/server.js` and service environment if reverting gateway changes, then `systemctl --user restart living-school-ai.service`. Keep the original Texco tunnel and unrelated DNS/rules untouched. Revoke app and camera keys by replacing their token files and restarting the backend; rebuild the APK after app key rotation.

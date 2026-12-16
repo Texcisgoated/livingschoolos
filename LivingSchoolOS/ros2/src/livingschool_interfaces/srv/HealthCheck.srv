@@ -1,0 +1,4 @@
+string component
+---
+bool healthy
+string detail

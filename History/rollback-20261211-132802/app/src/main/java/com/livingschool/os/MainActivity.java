@@ -1,0 +1,320 @@
+package com.livingschool.os;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Debug;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.*;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+public class MainActivity extends Activity implements NetClient.Listener, AudioEngine.Listener, HardwareLink.Listener {
+    private final int BG=Color.rgb(255,255,255),PANEL=Color.rgb(237,241,246),CYAN=Color.rgb(120,158,210),TEAL=Color.rgb(50,185,129),TEXT=Color.rgb(23,35,52),MUTED=Color.rgb(137,147,162);
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private LinearLayout sidebar,controlLayer;private FrameLayout content,robotLayer;private TextView title,badge,chatLog,diagnostics,overviewStats,visionStatus,hardwareStatus,robotStatus;private ImageView preview;private FaceView face;private EditText input;private NetClient net;private AudioEngine audio;private HardwareLink hardwareLink;
+    private final List<String> conversation=new ArrayList<>(),events=new ArrayList<>();
+    private String page="FACE",state="RECONNECTING",mode="REMOTE",lastRequest,lastTranscript="",lastAnswer="",btState="DISCONNECTED",cameraState="OFFLINE",huskyState="OFFLINE";
+    private boolean startupUpdateChecked;private TextView labStatus;private TextView subtitle;private String streamId;private long micStartedAt;private long micBytes;private boolean labFollowup;private int labTimeoutSeconds=10;private final java.util.Random labRandom=new java.util.Random();private long lastLatency;private JSONObject serverStats;private byte[] latestFrame;private boolean simulation;private long lastTouch=System.currentTimeMillis();private boolean voiceSession;private long voiceEpoch;
+    private final String[] pages={"FACE","OVERVIEW","CONVERSATION","VISION","HARDWARE","DIAGNOSTICS","LAB","SETTINGS"};
+    @Override public void onCreate(Bundle b){super.onCreate(b);UpdateInstaller.cleanupAfterRestart(this);immersive();setContentView(R.layout.activity_main);sidebar=findViewById(R.id.sidebar);content=findViewById(R.id.content);robotLayer=findViewById(R.id.robotLayer);controlLayer=findViewById(R.id.controlLayer);title=findViewById(R.id.pageTitle);badge=findViewById(R.id.connectionBadge);simulation=getPreferences(0).getBoolean("simulation",false);audio=new AudioEngine(this);hardwareLink=new HardwareLink(this);net=new NetClient(this,this);show("FACE");net.start();PeriodicUpdateWorker.schedule(this);if(getIntent().getBooleanExtra("update_ready",false))ui.post(this::showInstallDialog);if(!simulation){String saved=getPreferences(0).getString("esp32_address",null);if(saved!=null)hardwareLink.connect(saved);}ui.postDelayed(poll,2000);if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);}
+    private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);}
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)immersive();}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("update_ready",false))showInstallDialog();}
+    @Override protected void onResume(){super.onResume();UpdateInstaller.clearStaged(this);}
+    @Override protected void onDestroy(){endVoiceSession();net.stop();audio.stop();hardwareLink.close();ui.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public boolean dispatchTouchEvent(MotionEvent e){lastTouch=System.currentTimeMillis();return super.dispatchTouchEvent(e);}
+    private final Runnable poll=new Runnable(){public void run(){if(net.isConnected()){net.send("stats",null);if("VISION".equals(page)||"OVERVIEW".equals(page))net.subscribeCamera(true);}if(simulation)simulateFrame();if(getPreferences(0).getBoolean("face_auto",true)&&!"FACE".equals(page)&&System.currentTimeMillis()-lastTouch>60000)show("FACE");ui.postDelayed(this,5000);}};
+    private int d(float v){return (int)(getResources().getDisplayMetrics().density*v+.5f);}private GradientDrawable bg(int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(d(radius));g.setStroke(d(1),0xffdfe3e8);return g;}
+    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+    private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);return l;}
+    private LinearLayout.LayoutParams lp(int w,int h){return new LinearLayout.LayoutParams(w<0?w:d(w),h<0?h:d(h));}
+
+    private void buildSidebar(){
+        sidebar.removeAllViews();
+        TextView brand=text("LIVING SCHOOL",15,TEXT,true);
+        sidebar.addView(brand,lp(-1,58));
+        TextView subtitle=text("ROBOT OPERATING SYSTEM",9,MUTED,true);
+        sidebar.addView(subtitle,lp(-1,34));
+        View line=new View(this);line.setBackgroundColor(0xff273334);
+        LinearLayout.LayoutParams lineP=lp(-1,1);lineP.bottomMargin=d(16);sidebar.addView(line,lineP);
+        for(String p:pages){
+            TextView item=text(label(p),13,p.equals(page)?CYAN:MUTED,p.equals(page));
+            item.setPadding(d(12),0,0,0);item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setBackgroundColor(p.equals(page)?0xff1a292a:Color.TRANSPARENT);
+            LinearLayout.LayoutParams a=lp(-1,48);a.bottomMargin=d(3);
+            sidebar.addView(item,a);item.setOnClickListener(v->show(p));
+        }
+        sidebar.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
+        TextView foot=text(state+"  /  "+mode+(simulation?"  /  SIM":""),10,MUTED,false);
+        sidebar.addView(foot,lp(-1,42));
+    }
+    private String label(String p){
+        switch(p){
+            case "FACE":return "Robot mode";
+            case "OVERVIEW":return "System";
+            case "CONVERSATION":return "Conversation";
+            case "VISION":return "Camera + vision";
+            case "HARDWARE":return "Bluetooth + ESP32";
+            case "DIAGNOSTICS":return "Voice + diagnostics";
+            case "LAB":return "Robot interaction lab";
+            default:return "Settings + updates";
+        }
+    }
+    private void show(String p){
+        page=p;immersive();
+        if("FACE".equals(p)){
+            controlLayer.setVisibility(View.GONE);robotLayer.setVisibility(View.VISIBLE);
+            robotScreen();net.subscribeCamera(false);return;
+        }
+        robotLayer.setVisibility(View.GONE);controlLayer.setVisibility(View.VISIBLE);
+        title.setText(label(p));badge.setText(state+"  /  "+mode);buildSidebar();
+        content.removeAllViews();chatLog=null;diagnostics=null;overviewStats=null;
+        visionStatus=null;hardwareStatus=null;preview=null;
+        switch(p){case "OVERVIEW":overview();break;case "CONVERSATION":conversation();break;
+            case "VISION":vision();break;case "HARDWARE":hardware();break;
+            case "DIAGNOSTICS":diagnostics();break;case "LAB":lab();break;case "SETTINGS":settings();break;}
+        if(net!=null)net.subscribeCamera("VISION".equals(p));
+    }
+    private void robotScreen(){
+        robotLayer.removeAllViews();
+        face=new FaceView(this);
+        String color=getSharedPreferences("settings",0).getString("eye_color","WHITE");
+        face.color("TEAL".equals(color)?TEAL:"CYAN".equals(color)?CYAN:TEXT);
+        face.quality(getSharedPreferences("settings",0).getString("animation","NORMAL"));
+        face.expression(faceExpression());
+        robotLayer.addView(face,new FrameLayout.LayoutParams(-1,-1));
+        subtitle=text("",18,TEXT,false);subtitle.setGravity(Gravity.CENTER);subtitle.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);subtitle.setPadding(d(20),d(10),d(20),d(10));subtitle.setBackground(bg(PANEL,18));FrameLayout.LayoutParams subp=new FrameLayout.LayoutParams(d(700),d(64),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);subp.bottomMargin=d(88);robotLayer.addView(subtitle,subp);
+        TextView brand=text("LIVING SCHOOL  /  ROBOT MODE",11,MUTED,true);
+        FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-2,d(46),Gravity.TOP|Gravity.LEFT);
+        bp.leftMargin=d(36);bp.topMargin=d(14);robotLayer.addView(brand,bp);
+        robotStatus=text(state+"  /  "+mode,11,CYAN,true);
+        robotStatus.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(d(230),d(46),Gravity.TOP|Gravity.RIGHT);
+        sp.rightMargin=d(36);sp.topMargin=d(14);robotLayer.addView(robotStatus,sp);
+        TextView mute=text(getPreferences(0).getBoolean("mic_muted",false)?"MIC OFF":"MIC ON",12,TEXT,true);
+        mute.setGravity(Gravity.CENTER);mute.setContentDescription("Toggle microphone mute");
+        FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(d(104),d(54),Gravity.BOTTOM|Gravity.LEFT);
+        mp.leftMargin=d(30);mp.bottomMargin=d(22);robotLayer.addView(mute,mp);
+        mute.setOnClickListener(v->{boolean value=!getPreferences(0).getBoolean("mic_muted",false);
+            getPreferences(0).edit().putBoolean("mic_muted",value).apply();
+            if(value)endVoiceSession();mute.setText(value?"MIC OFF":"MIC ON");});
+        TextView talk=text("START CONVERSATION",12,TEXT,true);talk.setGravity(Gravity.CENTER);
+        talk.setContentDescription("Start or end voice conversation");
+        FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(d(180),d(54),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        tp.bottomMargin=d(22);robotLayer.addView(talk,tp);
+        talk.setOnClickListener(v->{if(voiceSession){endVoiceSession();talk.setText("START CONVERSATION");}else{activateVoiceSession();talk.setText("END CONVERSATION");}});
+        TextView open=text("HOLD FOR CONTROLS",12,CYAN,true);open.setGravity(Gravity.CENTER);
+        open.setContentDescription("Long press to open control center");
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(d(190),d(54),Gravity.BOTTOM|Gravity.RIGHT);
+        cp.rightMargin=d(30);cp.bottomMargin=d(22);robotLayer.addView(open,cp);
+        open.setOnLongClickListener(v->{show("OVERVIEW");return true;});
+        open.setOnClickListener(v->Toast.makeText(this,"Press and hold for controls",Toast.LENGTH_SHORT).show());
+    }
+    private String faceExpression(){
+        if("UNDERSTANDING".equals(state)||"TRANSCRIBING".equals(state))return "TRANSCRIBING";
+        if("LISTENING".equals(state))return "LISTENING";
+        if("THINKING".equals(state))return "THINKING";
+        if("SPEAKING".equals(state))return "SPEAKING";
+        if("READY".equals(state))return "IDLE";
+        return "OFFLINE";
+    }
+
+    private ScrollView scroll(LinearLayout inner){ScrollView s=new ScrollView(this);s.setFillViewport(true);s.addView(inner);content.addView(s,new FrameLayout.LayoutParams(-1,-1));return s;}
+    private LinearLayout panel(String heading,String detail){LinearLayout p=col();p.setPadding(d(18),d(14),d(18),d(14));p.setBackground(bg(PANEL,16));TextView h=text(heading,12,CYAN,true);p.addView(h,lp(-1,28));TextView q=text(detail,17,TEXT,true);q.setTag("detail");p.addView(q,lp(-1,-2));return p;}
+    private void addGrid(LinearLayout parent,LinearLayout a,LinearLayout b){LinearLayout r=row();LinearLayout.LayoutParams x=new LinearLayout.LayoutParams(0,d(108),1);x.rightMargin=d(12);r.addView(a,x);r.addView(b,new LinearLayout.LayoutParams(0,d(108),1));LinearLayout.LayoutParams rp=lp(-1,-2);rp.bottomMargin=d(12);parent.addView(r,rp);}
+    private Button button(String label,Runnable action){Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setAllCaps(false);b.setTextColor(TEXT);b.setBackground(bg(PANEL,8));b.setOnClickListener(v->action.run());return b;}
+    private void metric(LinearLayout root,String label,String value){
+        LinearLayout line=row();
+        TextView name=text(label,12,MUTED,false);
+        TextView data=text(value,15,TEXT,true);data.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        line.addView(name,new LinearLayout.LayoutParams(0,d(50),1));
+        line.addView(data,new LinearLayout.LayoutParams(0,d(50),1));
+        root.addView(line,lp(-1,50));
+        View separator=new View(this);separator.setBackgroundColor(0xff223031);
+        root.addView(separator,lp(-1,1));
+    }
+    private void overview(){
+        LinearLayout root=col();scroll(root);
+        root.addView(text("LIVE STATUS",11,CYAN,true),lp(-1,40));
+        metric(root,"AI server",state+"  /  "+mode);
+        metric(root,"Tablet battery",battery()+"%");
+        metric(root,"Server CPU",serverStats==null?"Awaiting telemetry":serverStats.optInt("cpu_percent")+"%");
+        metric(root,"Server RAM",serverStats==null?"Awaiting telemetry":serverStats.optInt("ram_percent")+"%");
+        metric(root,"Response latency",lastLatency==0?"Awaiting response":lastLatency+" ms");
+        metric(root,"AI model","Qwen2.5 0.5B");
+        metric(root,"ESP32",simulation?"Simulated":btState);
+        metric(root,"ESP32-CAM",simulation?"Simulated":cameraState);
+        metric(root,"HuskyLens",simulation?"Simulated":huskyState);
+        LinearLayout actions=row();
+        Button reconnect=button("RECONNECT",()->{net.stop();net=new NetClient(this,this);net.start();});
+        Button updates=button("CHECK FOR UPDATES",()->{});
+        updates.setOnClickListener(v->beginUpdateCheck(updates,false));
+        actions.addView(reconnect,lp(160,46));
+        LinearLayout.LayoutParams up=lp(190,46);up.leftMargin=d(12);actions.addView(updates,up);
+        LinearLayout.LayoutParams actionP=lp(-1,55);actionP.topMargin=d(18);
+        root.addView(actions,actionP);
+    }
+    private int battery(){Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));return i==null?0:i.getIntExtra(BatteryManager.EXTRA_LEVEL,0)*100/Math.max(1,i.getIntExtra(BatteryManager.EXTRA_SCALE,100));}
+    private void conversation(){LinearLayout root=col();content.addView(root,new FrameLayout.LayoutParams(-1,-1));TextView hint=text("VOICE + TEXT  •  AUTO LANGUAGE / RTL",11,MUTED,true);root.addView(hint,lp(-1,30));ScrollView s=new ScrollView(this);chatLog=text(conversation.isEmpty()?"Your conversation will appear here.":join(conversation),15,TEXT,false);chatLog.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);chatLog.setPadding(d(20),d(16),d(20),d(16));chatLog.setBackground(bg(PANEL,14));s.addView(chatLog);root.addView(s,new LinearLayout.LayoutParams(-1,0,1));LinearLayout controls=row();input=new EditText(this);input.setTextColor(TEXT);input.setHintTextColor(MUTED);input.setHint("Ask Living School OS…");input.setTextSize(15);input.setSingleLine(true);controls.addView(input,new LinearLayout.LayoutParams(0,d(54),1));Button send=button("SEND",()->{String t=input.getText().toString().trim();if(t.isEmpty())return;addConversation("YOU",t);input.setText("");lastRequest=net.send("chat",t);setState("THINKING");});controls.addView(send,lp(86,50));Button mic=button("HOLD TO TALK",()->{});mic.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_DOWN){startMic();return true;}if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){audio.stop();return true;}return true;});LinearLayout.LayoutParams mp=lp(140,50);mp.leftMargin=d(8);controls.addView(mic,mp);Button cancel=button("CANCEL",()->{net.cancel(lastRequest);setState("READY");});LinearLayout.LayoutParams cp=lp(88,50);cp.leftMargin=d(8);controls.addView(cancel,cp);root.addView(controls,lp(-1,64));Button clear=button("CLEAR SESSION",()->{conversation.clear();if(chatLog!=null)chatLog.setText("Conversation cleared locally.");});root.addView(clear,lp(138,36));}
+
+    private void lab(){
+        LinearLayout root=col();scroll(root);
+        root.addView(text("WAKE PHRASE RESEARCH  /  EXPLICIT VOICE ACTIVATION",11,CYAN,true),lp(-1,34));
+        root.addView(text("Sample matching is experimental. Activating a conversation opens the live microphone and sends real speech through Whisper, Qwen and TTS.",13,MUTED,false),lp(-1,58));
+        labStatus=text("Standby ? microphone ambient access disabled",14,TEXT,false);root.addView(labStatus,lp(-1,42));
+        LinearLayout buttons=row();
+        buttons.addView(button("ENGLISH WAKE SAMPLE",()->playWakeSample("en-0-0.wav","en")),lp(215,44));
+        buttons.addView(button("ARABIC WAKE SAMPLE",()->playWakeSample("ar-0-0.wav","ar")),lp(215,44));
+        root.addView(buttons,lp(-1,52));
+        LinearLayout manual=row();
+        EditText phrase=new EditText(this);phrase.setSingleLine(true);phrase.setTextColor(TEXT);phrase.setHintTextColor(MUTED);phrase.setHint("Robot's question");manual.addView(phrase,new LinearLayout.LayoutParams(0,d(48),1));
+        manual.addView(button("ACTIVATE",()->labActivate(phrase.getText().toString().trim(),"en",false)),lp(132,44));root.addView(manual,lp(-1,55));
+        LinearLayout timeout=row();timeout.addView(text("FOLLOW-UP IDLE TIMEOUT",12,MUTED,true),new LinearLayout.LayoutParams(0,d(42),1));
+        Spinner values=new Spinner(this);String[] seconds={"5","10","15","20"};values.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,seconds));int saved=getPreferences(0).getInt("lab_timeout",10);values.setSelection(saved==5?0:saved==15?2:saved==20?3:1);values.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> a){}public void onItemSelected(android.widget.AdapterView<?> a,View v,int pos,long id){labTimeoutSeconds=Integer.parseInt(seconds[pos]);getPreferences(0).edit().putInt("lab_timeout",labTimeoutSeconds).apply();}});timeout.addView(values,lp(110,42));root.addView(timeout,lp(-1,48));
+        Button end=button("END LAB CONVERSATION",this::labStandby);root.addView(end,lp(220,44));
+    }
+    private void playWakeSample(String file,String lang){
+        if(!"LAB".equals(page))return;
+        try{java.io.InputStream in=getAssets().open("lab-audio/"+file);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))>0)out.write(b,0,n);in.close();byte[] wav=out.toByteArray();
+            new Thread(()->{long started=System.nanoTime();float[] input=labPcm(wav);final long detect=System.nanoTime();final String phrase=matchWake(input,lang);long micros=(detect-started)/1000;
+                runOnUiThread(()->{if(!"LAB".equals(page))return;labStatus.setText(phrase==null?"No wake phrase detected ? local lab":"Wake phrase: "+phrase+" ? "+(micros/1000f)+" ms");if(phrase!=null)labActivate(phrase,lang,true);});}).start();
+        }catch(Exception e){labStatus.setText("Test sample unavailable");}
+    }
+    private float[] labPcm(byte[] wav){int rate=(wav[24]&255)|((wav[25]&255)<<8)|((wav[26]&255)<<16)|((wav[27]&255)<<24);int count=(wav.length-44)/2;float[] result=new float[count];for(int i=0;i<count;i++)result[i]=(short)((wav[44+i*2]&255)|(wav[45+i*2]<<8))/32768f;if(rate!=16000){int out=(int)(count*16000f/rate);float[] resampled=new float[out];for(int i=0;i<out;i++)resampled[i]=result[Math.min(count-1,(int)(i*rate/16000f))];return resampled;}return result;}
+    private String matchWake(float[] pcm,String language){
+        String[] names="en".equals(language)?new String[]{"en-0-0.wav","en-1-0.wav","en-2-0.wav","en-3-0.wav","en-4-0.wav"}:new String[]{"ar-0-0.wav","ar-1-0.wav","ar-2-0.wav","ar-3-0.wav","ar-4-0.wav","ar-5-0.wav"};
+        float best=Float.MAX_VALUE;String found=null;
+        for(String name:names)try{java.io.InputStream in=getAssets().open("lab-audio/"+name);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))>0)out.write(b,0,n);in.close();float score=labDistance(labFeatures(pcm),labFeatures(labPcm(out.toByteArray())));if(score<best){best=score;found=name;}}catch(Exception ignored){}
+        float threshold="en".equals(language)?.85f:.88f;return best<threshold?found:null;
+    }
+    private float[][] labFeatures(float[] audio){
+        int frame=400,hop=320,count=Math.max(0,(audio.length-frame)/hop+1);float[][] f=new float[count][12];
+        for(int t=0;t<count;t++){double[] bins=new double[20];int offset=t*hop;double energy=0;
+            for(int i=0;i<frame;i++){double x=audio[offset+i]*(.5-.5*Math.cos(2*Math.PI*i/(frame-1)));energy+=x*x;for(int k=0;k<20;k++){double hz=120+k*185;bins[k]+=x*Math.cos(2*Math.PI*hz*i/16000);}}
+            f[t][0]=(float)Math.sqrt(energy/frame);for(int k=1;k<12;k++){double c=0;for(int j=0;j<20;j++)c+=Math.log(1e-7+Math.abs(bins[j]))*Math.cos(Math.PI*k*(j+.5)/20);f[t][k]=(float)c;}
+        }return f;
+    }
+    private float labDistance(float[][] a,float[][] b){
+        if(a.length==0||b.length==0)return 999;float[] prev=new float[b.length+1];java.util.Arrays.fill(prev,1e6f);prev[0]=0;
+        for(int i=1;i<=a.length;i++){float[] row=new float[b.length+1];java.util.Arrays.fill(row,1e6f);for(int j=1;j<=b.length;j++){float cost=0;for(int k=0;k<12;k++){float delta=a[i-1][k]-b[j-1][k];cost+=delta*delta;}cost/=12;row[j]=cost+Math.min(prev[j],Math.min(row[j-1],prev[j-1]));}prev=row;}return prev[b.length]/(a.length+b.length);
+    }
+    private void labActivate(String text,String lang,boolean detected){
+        if(text==null)text="";labFollowup=true;setState("LISTENING");if(face!=null)face.expression("HAPPY");
+        if(labStatus!=null)labStatus.setText((detected?"Wake detected":"Manual activation")+" ? listening");
+        activateVoiceSession();
+    }
+    private void scheduleLabTimeout(){ui.removeCallbacks(labTimeout);ui.postDelayed(labTimeout,labTimeoutSeconds*1000L);}
+    private final Runnable labTimeout=()->{if(labFollowup){labStatus.setText("10-second silence timeout ? standby");labStandby();}};
+    private void labStandby(){ui.removeCallbacks(labTimeout);labFollowup=false;setState(net!=null&&net.isConnected()?"READY":"OFFLINE");if(face!=null)face.expression("IDLE");if(labStatus!=null)labStatus.setText("Standby ? ambient microphone disabled");}
+    private static byte[] unusedLabMarker(){return new byte[0];}
+
+    private String join(List<String> lines){StringBuilder b=new StringBuilder();for(String x:lines)b.append(x).append("\n\n");return b.toString();}
+    private void addConversation(String who,String line){conversation.add(who+"  •  "+line);while(conversation.size()>24)conversation.remove(0);if(chatLog!=null)chatLog.setText(join(conversation));}
+    private void quickVoice(){show("CONVERSATION");activateVoiceSession();}
+    private void activateVoiceSession(){if(getPreferences(0).getBoolean("mic_muted",false)){Toast.makeText(this,"Microphone muted",Toast.LENGTH_SHORT).show();return;}voiceSession=true;voiceEpoch++;startMic();}
+    private void endVoiceSession(){voiceSession=false;voiceEpoch++;ui.removeCallbacks(voiceTimeout);audio.stop();if(lastRequest!=null)net.cancel(lastRequest);setState(net!=null&&net.isConnected()?"READY":"OFFLINE");}
+    private final Runnable voiceTimeout=()->{if(voiceSession&&!audio.isRecording())endVoiceSession();};
+    private void followUp(){if(!voiceSession||getPreferences(0).getBoolean("mic_muted",false))return;ui.removeCallbacks(voiceTimeout);startMic();ui.postDelayed(voiceTimeout,getPreferences(0).getInt("lab_timeout",10)*1000L);}
+    private void startMic(){if(getPreferences(0).getBoolean("mic_muted",false)){Toast.makeText(this,"Microphone muted",Toast.LENGTH_SHORT).show();return;}if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);return;}setState("LISTENING");micStartedAt=System.currentTimeMillis();micBytes=0;streamId=getPreferences(0).getBoolean("incremental_voice",false)?net.startStream(getSharedPreferences("settings",0).getString("language","auto")):null;audio.start();}
+    private void vision(){LinearLayout root=col();content.addView(root,new FrameLayout.LayoutParams(-1,-1));SharedPreferences prefs=getSharedPreferences("settings",0);TextView lead=text("ESP32-CAM  •  "+prefs.getString("resolution","320x240")+"  •  "+prefs.getString("fps","5")+" FPS TARGET",11,MUTED,true);root.addView(lead,lp(-1,32));LinearLayout line=row();LinearLayout camera=panel("LIVE CAMERA",cameraState);preview=new ImageView(this);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);camera.addView(preview,new LinearLayout.LayoutParams(-1,0,1));if(latestFrame!=null)updatePreview(latestFrame);line.addView(camera,new LinearLayout.LayoutParams(0,-1,2));LinearLayout details=panel("DETECTION", "Object detection is disabled on the server until explicitly enabled.\nFull image descriptions are unavailable.");visionStatus=text("Latest: none\nHuskyLens: "+huskyState,13,TEXT,false);details.addView(visionStatus,new LinearLayout.LayoutParams(-1,0,1));details.addView(button("ANALYZE FRAME",()->{if(latestFrame!=null){lastRequest=net.sendBinary("vision",latestFrame);setState("THINKING");}}),lp(-1,46));LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(0,-1,1);dp.leftMargin=d(12);line.addView(details,dp);root.addView(line,new LinearLayout.LayoutParams(-1,0,1));LinearLayout opts=row();Button on=button("PREVIEW ON",()->{net.subscribeCamera(true);net.cameraConfig(true,Integer.parseInt(prefs.getString("fps","5")),prefs.getString("resolution","320x240"));});Button off=button("PREVIEW OFF",()->{net.subscribeCamera(false);net.cameraConfig(false,Integer.parseInt(prefs.getString("fps","5")),prefs.getString("resolution","320x240"));cameraState="OFFLINE";});opts.addView(on,lp(135,45));opts.addView(off,lp(140,45));root.addView(opts,lp(-1,52));}
+    private void updatePreview(byte[] jpg){if(preview==null)return;BitmapFactory.Options opt=new BitmapFactory.Options();opt.inPreferredConfig=Bitmap.Config.RGB_565;opt.inSampleSize=1;Bitmap b=BitmapFactory.decodeByteArray(jpg,0,jpg.length,opt);if(b!=null)preview.setImageBitmap(b);}
+    private void hardware(){LinearLayout root=col();scroll(root);TextView head=text((simulation?"SIMULATION MODE • ":"")+"MANUAL HARDWARE CONTROL",12,simulation?CYAN:MUTED,true);root.addView(head,lp(-1,34));hardwareStatus=text("ESP32: "+btState+"\nDoor: awaiting telemetry\nServos: awaiting telemetry\nLEDs: awaiting telemetry\nHuskyLens: "+huskyState,15,TEXT,false);hardwareStatus.setPadding(d(16),d(12),d(16),d(12));hardwareStatus.setBackground(bg(PANEL,14));root.addView(hardwareStatus,lp(-1,132));addControls(root,"DOOR",new String[]{"OPEN","CLOSE","STOP"});addControls(root,"LIGHTING",new String[]{"WHITE","CYAN","OFF"});addControls(root,"MOTION",new String[]{"SAFE IDLE","RESET"});root.addView(text("SERVO POSITION  •  0–180°",11,CYAN,true),lp(-1,26));SeekBar servo=new SeekBar(this);servo.setMax(180);servo.setProgress(90);servo.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int v,boolean u){}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){servoCommand(b.getProgress());}});root.addView(servo,lp(-1,38));root.addView(text("LED BRIGHTNESS  •  0–100%",11,CYAN,true),lp(-1,26));SeekBar bright=new SeekBar(this);bright.setMax(100);bright.setProgress(50);bright.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int v,boolean u){}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){brightnessCommand(b.getProgress());}});root.addView(bright,lp(-1,38));Button connect=button("SELECT PAIRED ESP32",this::selectBluetooth);root.addView(connect,lp(210,44));if(simulation)root.addView(button("SIMULATE HUSKYLENS EVENT",()->{huskyState="SIMULATED";events.add(0,"SIMULATED HuskyLens • tracked object at (160,120)");if(hardwareStatus!=null)hardwareStatus.setText("SIMULATED HuskyLens recognition\nTracked object at (160,120)\nRobot battery: 78% (simulated)");}),lp(240,44));}
+    private void servoCommand(int position){if(simulation){events.add(0,"SIMULATED ACK • servo "+position+"°");if(hardwareStatus!=null)hardwareStatus.setText("SIMULATED ESP32 • servo "+position+"°\nAcknowledged locally");}else if(!hardwareLink.command("servo",position))Toast.makeText(this,"ESP32 not authenticated",Toast.LENGTH_SHORT).show();}
+    private void brightnessCommand(int value){if(simulation){events.add(0,"SIMULATED ACK • brightness "+value+"%");if(hardwareStatus!=null)hardwareStatus.setText("SIMULATED ESP32 • LED brightness "+value+"%\nAcknowledged locally");}else if(!hardwareLink.command("led",value))Toast.makeText(this,"ESP32 not authenticated",Toast.LENGTH_SHORT).show();}
+    private void simulateFrame(){if(!simulation)return;Bitmap b=Bitmap.createBitmap(320,240,Bitmap.Config.RGB_565);android.graphics.Canvas c=new android.graphics.Canvas(b);android.graphics.Paint p=new android.graphics.Paint(3);c.drawColor(Color.rgb(15,42,57));p.setColor(Color.rgb(44,100,119));c.drawRect(0,155,320,240,p);p.setColor(Color.rgb(82,186,190));c.drawRect(35,82,110,155,p);c.drawRect(208,58,278,155,p);p.setColor(TEXT);p.setTextSize(18);c.drawText("SIMULATED CAMERA",62,30,p);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.JPEG,65,out);latestFrame=out.toByteArray();cameraState="SIMULATED";huskyState="SIMULATED";btState="SIMULATED";if(preview!=null)preview.setImageBitmap(b);else b.recycle();}
+    private void selectBluetooth(){try{android.bluetooth.BluetoothDevice[] devices=hardwareLink.paired();if(devices.length==0){new AlertDialog.Builder(this).setTitle("Bluetooth").setMessage("No paired Bluetooth Classic device found. Pair the ESP32 in Android settings first.").setPositiveButton("OK",null).show();return;}String[] names=new String[devices.length];for(int i=0;i<devices.length;i++)names[i]=devices[i].getName()+" • "+devices[i].getAddress();new AlertDialog.Builder(this).setTitle("Paired devices").setItems(names,(dialog,index)->{getPreferences(0).edit().putString("esp32_address",devices[index].getAddress()).apply();hardwareLink.connect(devices[index].getAddress());}).show();}catch(Exception e){Toast.makeText(this,"Bluetooth unavailable",Toast.LENGTH_SHORT).show();}}
+    private void addControls(LinearLayout root,String heading,String[] actions){TextView label=text(heading,11,CYAN,true);root.addView(label,lp(-1,28));LinearLayout r=row();for(String a:actions){Button b=button(a,()->command(heading,a));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,d(44),1);p.rightMargin=d(8);r.addView(b,p);}LinearLayout.LayoutParams p=lp(-1,48);p.bottomMargin=d(12);root.addView(r,p);}
+    private void command(String group,String action){if(!simulation){String key=action.equals("OPEN")?"door_open":action.equals("CLOSE")?"door_close":action.equals("STOP")?"stop":action.equals("SAFE IDLE")?"idle":action.equals("RESET")?"idle":"led";int value=action.equals("OFF")?0:action.equals("CYAN")?1:2;if(!hardwareLink.command(key,value))Toast.makeText(this,"No authenticated ESP32 connection; command not sent",Toast.LENGTH_SHORT).show();else if(hardwareStatus!=null)hardwareStatus.setText("Command sent; waiting for ESP32 acknowledgement…");return;}events.add(0,"SIMULATED ACK • "+group+" "+action);if(hardwareStatus!=null)hardwareStatus.setText("SIMULATED ESP32 • command acknowledged\n"+group+": "+action+"\nAll values are simulated");}
+    private void diagnostics(){
+        LinearLayout root=col();scroll(root);
+        root.addView(text("VOICE CONFIGURATION",11,CYAN,true),lp(-1,34));
+        choice(root,"LANGUAGE + VOICE",new String[]{"auto","en","ar"},"language","auto");
+        toggle(root,"Microphone muted",getPreferences(0).getBoolean("mic_muted",false),
+            value->{getPreferences(0).edit().putBoolean("mic_muted",value).apply();if(value)endVoiceSession();});
+        LinearLayout actions=row();
+        actions.addView(button("TEST AI",()->{lastRequest=net.send("chat","Reply with a brief greeting.");setState("THINKING");}),lp(120,44));
+        actions.addView(button("TEST SPEAKER",()->audio.play(testTone())),lp(140,44));
+        actions.addView(button("TEST MIC",this::quickVoice),lp(120,44));
+        root.addView(actions,lp(-1,56));
+        root.addView(text("DIAGNOSTICS",11,CYAN,true),lp(-1,40));
+        diagnostics=text("",14,TEXT,false);
+        root.addView(diagnostics,lp(-1,250));refreshDiagnostics();
+    }
+    private byte[] testTone(){byte[] out=new byte[44+16000];for(int i=0;i<8000;i++){short v=(short)(Math.sin(i*2*Math.PI*440/16000)*2200);out[44+i*2]=(byte)v;out[45+i*2]=(byte)(v>>8);}byte[] h="RIFF".getBytes();System.arraycopy(h,0,out,0,4);out[4]=0x64;out[5]=0x3e;System.arraycopy("WAVEfmt ".getBytes(),0,out,8,8);out[16]=16;out[20]=1;out[22]=1;out[24]=(byte)0x80;out[25]=0x3e;out[28]=0;out[29]=0x7d;out[32]=2;out[34]=16;System.arraycopy("data".getBytes(),0,out,36,4);out[40]=(byte)0x80;out[41]=0x3e;return out;}
+    private void refreshDiagnostics(){if(diagnostics!=null)diagnostics.setText("Remote/Local: "+mode+"  •  WebSocket: "+state+"\nAuthenticated: "+("READY".equals(state)||"THINKING".equals(state)||"SPEAKING".equals(state))+"\nBluetooth: "+btState+"\nCamera: "+cameraState+"\nLast latency: "+(lastLatency==0?"n/a":lastLatency+" ms")+"\nApp heap: "+(Debug.getNativeHeapAllocatedSize()/1048576)+" MiB\nServer CPU/RAM: "+(serverStats==null?"n/a":serverStats.optInt("cpu_percent")+"% / "+serverStats.optInt("ram_percent")+"%")+"\nMic state: "+state+"  duration: "+(micStartedAt==0?"idle":(System.currentTimeMillis()-micStartedAt)+" ms")+"  bytes: "+micBytes+"\nVoice protocol: "+(getPreferences(0).getBoolean("incremental_voice",false)?"incremental experimental":"complete WAV")+"\nCredentials: hidden\n"+(simulation?"SIMULATION MODE ACTIVE":"Real hardware mode"));}
+    private void settings(){LinearLayout root=col();scroll(root);SharedPreferences p=getSharedPreferences("settings",0);
+        root.addView(text("SOFTWARE  /  VERSION "+BuildConfig.VERSION_NAME,11,CYAN,true),lp(-1,34));
+        Button checkUpdates=button("CHECK FOR UPDATES",()->{});
+        checkUpdates.setOnClickListener(v->beginUpdateCheck(checkUpdates,false));
+        root.addView(checkUpdates,lp(190,46));
+        View updateLine=new View(this);updateLine.setBackgroundColor(0xff223031);
+        LinearLayout.LayoutParams ul=lp(-1,1);ul.topMargin=d(16);ul.bottomMargin=d(16);
+        root.addView(updateLine,ul);
+field(root,"REMOTE HOSTNAME",p.getString("server","aichat.laskify.com"),"server");field(root,"LOCAL FALLBACK",p.getString("local","192.0.2.174"),"local");choice(root,"CONNECTION MODE",new String[]{"AUTO","REMOTE","LOCAL"},"connection","AUTO");choice(root,"LANGUAGE + VOICE",new String[]{"auto","en","ar"},"language","auto");choice(root,"CAMERA FRAME RATE",new String[]{"1","3","5","10"},"fps","5");choice(root,"CAMERA RESOLUTION",new String[]{"160x120","320x240","640x480"},"resolution","320x240");choice(root,"EYE COLOR",new String[]{"CYAN","TEAL","WHITE"},"eye_color","CYAN");choice(root,"ANIMATION QUALITY",new String[]{"NORMAL","LOW"},"animation","NORMAL");toggle(root,"Simulation mode",simulation,v->{simulation=v;getPreferences(0).edit().putBoolean("simulation",v).apply();if(v)simulateFrame();else{cameraState="OFFLINE";huskyState="OFFLINE";btState=hardwareLink.ready()?"AUTHENTICATED":"DISCONNECTED";}buildSidebar();});toggle(root,"Automatic face mode",getPreferences(0).getBoolean("face_auto",true),v->getPreferences(0).edit().putBoolean("face_auto",v).apply());TextView note=text("Credentials are provisioned during build and hidden here. Camera analysis remains controlled by the server.",12,MUTED,false);root.addView(note,lp(-1,48));
+        root.addView(button("RECONNECT",()->{net.stop();net=new NetClient(this,this);net.start();}),lp(160,46));}
+    private void beginUpdateCheck(Button button,boolean automatic){
+        if(button!=null){button.setEnabled(false);button.setText("CHECKING...");}
+        new UpdateManager(this,net).check(new UpdateManager.Listener(){
+            @Override public void onProgress(int percentage){if(button!=null)button.setText("DOWNLOADING "+percentage+"%");}
+            @Override public void onResult(boolean downloaded,int installed,int latest,String error){
+                if(isFinishing()||isDestroyed())return;
+                if(button!=null){button.setEnabled(true);button.setText("CHECK FOR UPDATES");}
+                if(downloaded){showInstallDialog();return;}
+                if(automatic)return;
+                new AlertDialog.Builder(MainActivity.this).setTitle("Updates")
+                    .setMessage("Manifest version downgrade".equals(error)?"This preview is newer than the current production release.":error!=null?error:"Up to date (version code "+installed+").")
+                    .setPositiveButton("OK",null).show();
+            }
+        });
+    }
+    private void showInstallDialog(){
+        new AlertDialog.Builder(this).setTitle("Update ready")
+            .setMessage("A verified update is ready. Android will ask you to confirm installation.")
+            .setPositiveButton("Install Update",(dialog,which)->UpdateInstaller.launch(this,error->
+                new AlertDialog.Builder(this).setTitle("Installation unavailable").setMessage(error).setPositiveButton("OK",null).show()))
+            .setNegativeButton("Later",null).show();
+    }
+    private void choice(LinearLayout root,String heading,String[] values,String key,String fallback){SharedPreferences p=getSharedPreferences("settings",0);root.addView(text(heading,11,CYAN,true),lp(-1,25));Spinner spinner=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,values);spinner.setAdapter(adapter);String saved=p.getString(key,fallback);int index=java.util.Arrays.asList(values).indexOf(saved);spinner.setSelection(Math.max(0,index));spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> a){}public void onItemSelected(android.widget.AdapterView<?> a,View v,int pos,long id){p.edit().putString(key,values[pos]).apply();}});root.addView(spinner,lp(170,38));}
+    private interface Toggle{void set(boolean v);}private void toggle(LinearLayout root,String label,boolean checked,Toggle t){Switch s=new Switch(this);s.setText(label);s.setTextColor(TEXT);s.setChecked(checked);s.setOnCheckedChangeListener((b,v)->t.set(v));root.addView(s,lp(-1,45));}
+    private void field(LinearLayout root,String label,String value,String key){root.addView(text(label,11,CYAN,true),lp(-1,27));EditText e=new EditText(this);e.setText(value);e.setSingleLine(true);e.setTextColor(TEXT);e.setTextSize(14);e.setOnFocusChangeListener((v,focus)->{if(!focus)getSharedPreferences("settings",0).edit().putString(key,e.getText().toString().trim()).apply();});root.addView(e,lp(-1,45));}
+    private void setState(String value){
+        state=value;
+        if(badge!=null)badge.setText(state+"  /  "+mode);
+        if(robotStatus!=null)robotStatus.setText(state+"  /  "+mode);
+        if(face!=null)face.expression(faceExpression());
+        if(sidebar!=null&&controlLayer.getVisibility()==View.VISIBLE)buildSidebar();
+        refreshDiagnostics();
+    }
+    @Override public void onState(String s,String m){mode=m;if("RECONNECTING".equals(s))endVoiceSession();setState(s);}
+    @Override public void onJson(JSONObject j){String type=j.optString("type");if("session".equals(type)){setState("READY");net.send("stats",null);if(!startupUpdateChecked){startupUpdateChecked=true;beginUpdateCheck(null,true);}}else if("result".equals(type)){lastLatency=j.optLong("latency_ms");String kind=j.optString("kind");if("chat".equals(kind)){lastAnswer=j.optString("answer");if(subtitle!=null)subtitle.setText(lastAnswer);addConversation("AI",lastAnswer);setState("READY");if(face!=null){face.expression("HAPPY");ui.postDelayed(()->{if(face!=null)face.expression(faceExpression());},1800);}}else if("voice".equals(kind)){if(!voiceSession||!j.optString("id").equals(lastRequest))return;lastTranscript=j.optString("text");lastAnswer=j.optString("answer");String lang=j.optString("language","auto");double confidence=j.optDouble("confidence",0);if(subtitle!=null)subtitle.setText(lastAnswer);addConversation("YOU • "+lang+" "+String.format(java.util.Locale.US,"%.0f%%",confidence*100),lastTranscript);addConversation("AI • "+lang,lastAnswer);setState("SPEAKING");}else if("stats".equals(kind)){serverStats=j;if("OVERVIEW".equals(page))show("OVERVIEW");refreshDiagnostics();}else if("vision".equals(kind)){if(visionStatus!=null)visionStatus.setText("Objects: "+j.optJSONArray("objects")+"\nDetection: "+lastLatency+" ms");setState("READY");}}else if("error".equals(type)){addConversation("SYSTEM","Request unavailable: "+j.optString("code"));setState("READY");if(face!=null){face.expression("CONFUSED");ui.postDelayed(()->{if(face!=null)face.expression(faceExpression());},1800);}}else if("husky".equals(type)){huskyState="ACTIVE";events.add(0,"HuskyLens • "+j.optJSONObject("data"));}}
+    @Override public void onAudio(String id,byte[] wav){if(!id.equals(lastRequest))return;setState("SPEAKING");audio.play(wav);}
+    @Override public void onCamera(byte[] jpeg){if(simulation)return;latestFrame=jpeg;cameraState="LIVE";if(preview!=null)updatePreview(jpeg);}
+    @Override public void audioChunk(byte[] pcm,boolean first){micBytes+=pcm.length;if(voiceSession&&streamId!=null){if(first)setState("TRANSCRIBING");net.streamChunk(streamId,pcm);}refreshDiagnostics();}
+    @Override public void recorded(byte[] wav){if(!voiceSession)return;ui.removeCallbacks(voiceTimeout);micBytes=wav.length;if(streamId!=null){lastRequest=streamId;net.endStream(streamId);streamId=null;setState("TRANSCRIBING");return;}setState("TRANSCRIBING");lastRequest=net.sendBinary("voice",wav,getSharedPreferences("settings",0).getString("language","auto"));if(lastRequest==null){addConversation("SYSTEM","Server offline");endVoiceSession();}refreshDiagnostics();}
+    @Override public void amplitude(float v){if(face!=null)face.amplitude(v);}
+    @Override public void finished(){if(voiceSession&&"SPEAKING".equals(state))followUp();else if(voiceSession)endVoiceSession();else setState("READY");}
+    @Override public void error(String message){addConversation("SYSTEM",message);setState("READY");}
+    @Override public void state(String value){btState=value;if(hardwareStatus!=null)hardwareStatus.setText("ESP32: "+value);refreshDiagnostics();}
+    @Override public void ack(JSONObject data){events.add(0,"ESP32 ACK • "+data.optString("action")+" • "+data.optBoolean("ok"));if(hardwareStatus!=null)hardwareStatus.setText("ESP32 ACK • "+data.optString("action")+"\nResult: "+(data.optBoolean("ok")?"confirmed":"rejected"));}
+    @Override public void telemetry(JSONObject data){if(hardwareStatus!=null)hardwareStatus.setText("ESP32: AUTHENTICATED\n"+data.toString());if(data.has("husky"))huskyState="ACTIVE";}
+}

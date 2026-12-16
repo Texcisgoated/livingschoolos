@@ -1,0 +1,16 @@
+string request_id
+string text
+string language
+string voice
+---
+bool accepted
+string engine
+int64 first_audio_ms
+uint8[] audio
+---
+string state
+float32 progress
+int64 elapsed_ms
+uint8[] audio_chunk
+int32 chunk_index
+bool final_chunk

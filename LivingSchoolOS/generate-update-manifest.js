@@ -1,0 +1,20 @@
+﻿const fs=require('fs'),crypto=require('crypto'),path=require('path');
+const root=__dirname,child=require('child_process');
+const source=path.resolve(process.env.APK_SOURCE||path.join(root,'app/build/outputs/apk/release/app-release.apk'));
+const outDir=path.join(root,'updates'),apk=path.join(outDir,'app-release.apk');
+fs.mkdirSync(outDir,{recursive:true});
+if(source!==path.resolve(apk))fs.copyFileSync(source,apk);
+const sdk=process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||path.join(process.env.LOCALAPPDATA||'','Android','Sdk');
+const base=path.join(sdk,'build-tools'),dirs=fs.existsSync(base)?fs.readdirSync(base).sort().reverse():[];
+let aapt=process.env.AAPT||'aapt';
+for(const d of dirs){const candidate=path.join(base,d,process.platform==='win32'?'aapt.exe':'aapt');if(fs.existsSync(candidate)){aapt=candidate;break;}}
+const inspected=child.spawnSync(aapt,['dump','badging',apk],{encoding:'utf8'});
+if(inspected.error||inspected.status!==0)throw new Error('aapt is required to extract signed APK metadata: '+(inspected.error?.message||inspected.stderr));
+const match=inspected.stdout.match(/^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'/m);
+if(!match)throw new Error('Could not extract package/version metadata from signed APK');
+const m={version_code:Number(match[2]),version_name:match[3],package_name:match[1],apk_size:fs.statSync(apk).size,sha256:crypto.createHash('sha256').update(fs.readFileSync(apk)).digest('hex'),release_notes:`LivingSchoolOS v${match[2]}: original low-latency Tiny + Qwen voice pipeline with multilingual language detection, Arabic-preserving responses, dynamic local TTS, and RTL conversation display.`,min_android_api:19,download_path:'/updates/app-release.apk'};
+const bytes=Buffer.from(JSON.stringify(m));
+fs.writeFileSync(path.join(outDir,'manifest.json'),bytes);
+const key=path.join(root,'auth/update-signing.pem');
+if(fs.existsSync(key))fs.writeFileSync(path.join(outDir,'manifest.sig'),crypto.sign(null,bytes,fs.readFileSync(key)).toString('base64')+'\n');
+console.log(JSON.stringify(m));

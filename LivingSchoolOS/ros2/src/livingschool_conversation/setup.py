@@ -1,0 +1,2 @@
+from setuptools import setup
+setup(name='livingschool_conversation',version='0.1.0',packages=['livingschool_conversation'],data_files=[('share/ament_index/resource_index/packages',['resource/livingschool_conversation']),('share/livingschool_conversation',['package.xml'])],install_requires=['setuptools'],entry_points={'console_scripts':['ai_action=livingschool_conversation.ai_action:main','conversation_coordinator=livingschool_conversation.coordinator:main']})

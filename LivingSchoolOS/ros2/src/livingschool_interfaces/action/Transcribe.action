@@ -1,0 +1,12 @@
+string request_id
+string language
+uint8[] audio
+---
+bool accepted
+string text
+string detected_language
+float32 confidence
+int64 elapsed_ms
+---
+string state
+int64 elapsed_ms

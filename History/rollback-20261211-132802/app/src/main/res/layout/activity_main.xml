@@ -1,0 +1,28 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#FFFFFF">
+    <FrameLayout android:id="@+id/robotLayer"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+    <LinearLayout android:id="@+id/controlLayer"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="horizontal" android:visibility="gone">
+        <LinearLayout android:id="@+id/sidebar"
+            android:layout_width="188dp" android:layout_height="match_parent"
+            android:orientation="vertical" android:padding="18dp" android:background="#0D1416" />
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:orientation="vertical"
+            android:paddingLeft="28dp" android:paddingRight="28dp" android:paddingTop="20dp" android:paddingBottom="16dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="60dp"
+                android:gravity="center_vertical" android:orientation="horizontal">
+                <TextView android:id="@+id/pageTitle" android:layout_width="0dp"
+                    android:layout_weight="1" android:layout_height="wrap_content"
+                    android:textColor="#F5F7F6" android:textSize="26sp" android:textStyle="bold" />
+                <TextView android:id="@+id/connectionBadge"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="#6BC7C0" android:textSize="11sp" />
+            </LinearLayout>
+            <FrameLayout android:id="@+id/content" android:layout_width="match_parent"
+                android:layout_height="0dp" android:layout_weight="1" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

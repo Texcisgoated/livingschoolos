@@ -1,0 +1,5 @@
+# ESP32-CAM integration
+
+The ESP32-CAM is separate from HuskyLens. Configure its Wi-Fi access and provision only the restricted camera credential from server `auth/camera.token`, never the tablet app key. Upload JPEGs to `POST https://192.0.2.174:8443/camera/frame` with `Authorization: Bearer <camera credential>` and `Content-Type: image/jpeg`. The server relays frames in memory to subscribed authenticated tablet sessions. It does not retain frames by default. Use a trusted server certificate/CA in firmware and verify TLS; do not disable validation.
+
+Start at 320×240 and about 5 FPS. Read `GET /camera/config` to honor preview enabled, frame rate and resolution controls. Treat 429 as a throttle signal. HuskyLens metadata can be sent to `/vision/events` with the same restricted camera credential. Object detection is separate from image description: MobileNet-SSD detection is throttled, and SmolVLM is disabled unless separately benchmarked. Camera analysis starts disabled. The physical ESP32-CAM was unavailable for direct validation; the HTTP upload and WebSocket relay path were tested with a synthetic JPEG.

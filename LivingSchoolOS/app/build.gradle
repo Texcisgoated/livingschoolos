@@ -1,0 +1,72 @@
+plugins { id 'com.android.application' }
+
+def privateDir = rootProject.file('private')
+def credentialFile = new File(privateDir, 'app.token')
+if (!credentialFile.exists()) throw new GradleException('Private app credential missing')
+def credential = credentialFile.text.trim()
+if (!(credential ==~ /[0-9a-f]{64}/)) throw new GradleException('Private app credential has invalid format')
+def hardwareFile = new File(privateDir, 'hardware.token')
+if (!hardwareFile.exists()) throw new GradleException('Private hardware credential missing')
+def hardwareCredential = hardwareFile.text.trim()
+if (!(hardwareCredential ==~ /[0-9a-f]{64}/)) throw new GradleException('Private hardware credential has invalid format')
+def signingFile = new File(privateDir, 'signing.properties')
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace 'com.livingschool.os'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.livingschool.os'
+        minSdk 23
+        targetSdk 28
+        versionCode 11
+        versionName '11.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        buildConfigField 'String', 'APP_CREDENTIAL', '"' + credential + '"'
+        buildConfigField 'String', 'HARDWARE_CREDENTIAL', '"' + hardwareCredential + '"'
+        buildConfigField 'boolean', 'ROS_DEV', 'false'
+        buildConfigField 'boolean', 'XIAOZHI_DEV', 'false'
+        buildConfigField 'boolean', 'PHYSICAL_OUTPUT', project.hasProperty('physicalOutput') ? 'true' : 'false'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            if (signingFile.exists()) {
+                storeFile rootProject.file(signing.getProperty('storeFile'))
+                storePassword signing.getProperty('storePassword')
+                keyAlias signing.getProperty('keyAlias')
+                keyPassword signing.getProperty('keyPassword')
+            }
+        }
+    }
+    flavorDimensions 'mode'
+    productFlavors {
+        production { dimension 'mode'; buildConfigField 'boolean', 'ROS_DEV', 'false'; buildConfigField 'boolean', 'XIAOZHI_DEV', 'false' }
+        ros { dimension 'mode'; buildConfigField 'boolean', 'ROS_DEV', 'true'; buildConfigField 'boolean', 'XIAOZHI_DEV', 'false' }
+        xiaozhi { dimension 'mode'; buildConfigField 'boolean', 'ROS_DEV', 'true'; buildConfigField 'boolean', 'XIAOZHI_DEV', 'true' }
+    }
+    buildTypes {
+        debug { minifyEnabled false }
+        release { minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'; if (signingFile.exists()) signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    lint { abortOnError false }
+}
+
+dependencies {
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    testImplementation 'junit:junit:4.13.2'
+    implementation 'com.github.mik3y:usb-serial-for-android:3.12.0'
+    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+    implementation 'org.bouncycastle:bcprov-jdk15on:1.70'
+    implementation 'androidx.core:core:1.9.0'
+    implementation 'androidx.work:work-runtime:2.7.1'
+    implementation 'com.google.mlkit:image-labeling:17.0.9'
+    implementation 'com.google.mlkit:pose-detection:18.0.0-beta5'
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+    androidTestImplementation 'androidx.test:rules:1.5.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+}
+

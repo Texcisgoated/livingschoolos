@@ -1,0 +1,12 @@
+{
+  "sources": {
+    "pocket_worker.py": "backend/pocket_worker.py",
+    "commentator_worker.py": "backend/commentator_worker.py",
+    "install_pocket_voice.py": "deploy/install_pocket_voice.py"
+  },
+  "files": {
+    "pocket_worker.py": "3c52f7f754496f3004ee923e1cc4d9722cd8939398425d3c2f9399bc18c90828",
+    "commentator_worker.py": "a7b04a3dc8219b37c518793ac94ca089653eea757f56c9daf90391e1c93ae194",
+    "install_pocket_voice.py": "84ee45f68f9855fc22cc41a1efe06acc49bab6918d7616d047873bf6fbe6483a"
+  }
+}

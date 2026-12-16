@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "reviewed_date": "2026-12-11",
+  "reviewed_live": {
+    "server.js": "c1700b103940c3e49a85b3fd8d1b7777fd35737210292c4529d023c9bebb5d78",
+    "gateway.js": "69f3844e4cc5ec747ef7f6932ed6e2921a0a99e34ec5182ccd22e24f226f06e7"
+  },
+  "payload": {
+    "server.js": "198357ad16eb77c4965c5c1bb9c00180e475584326f55c8895b8c76d4a5238f8",
+    "gateway.js": "1abd6dba3d1b0ca2c565d1af93d3641ea563fbe491ec35d9aedafd74b8d40932",
+    "speech-broker.js": "ef3853b0bae61a2f0a38166b6cf5f58931eab58da7a2d968f0618a50a5c42258",
+    "live-context.js": "12044d3c1962044bb9cf9c9f8edc416f59abf952dd7dbe0bed317f55ff382ba6",
+    "backend/commentator_worker.py": "5cb75c44a622ffece40651ed921e89bf48ba278c522952e8d008e1792affaa96",
+    "backend/onnx_commentator.py": "71534fc6b51851fba5322aaffc36d9e8015050c484ae6ca0b5565b89cbdfe40f",
+    "backend/benchmark_commentator.py": "acdde341f3a90aa4bd8c4d2e7e640214c920c0c94718ec9eaa85a1f2a65406c7",
+    "backend/fetch_commentator_assets.py": "4d2bdcb397bae909eb888f2a690f2f2ece344bbdb54222ce9555ce49c84bb210",
+    "backend/voices/the-commentator.json": "268965045635f7a2a36e7c0be0676ffd7f59f8c4ea6d077f937e76776b1527ab",
+    "deploy/run_voice_upgrade.py": "0fd544345378e49a0d2dbb8d8e8b030331b51514a1f817d84f35d19badf47674",
+    "deploy/verify_voice_licenses.py": "81e6c6ce744799b0a25e458c6259305ece61ceffca541e1e18a3289f3cbdd28d",
+    "deploy/check_voice_session.js": "740f9c8fce30f456759b562dd59c8ab5c12260abcae487c823a4099ba4d0824e",
+    "deploy/check_voice_stream.js": "b9214597a8328168498d061abe180b67868e02fc1270e06f092bf7122e16c06e",
+    "deploy/check_voice_fallback.js": "2bf739786c7f8aca7ee5a48a377cef40780d81de08ae7214cd5e4e501740b453",
+    "scripts/deploy-commentator.ps1": "5e72521143ace3bc21acc5673e5a459f5f54ebef274e2ee26ddcce2272cc640d",
+    "scripts/New-VoicePayload.ps1": "1837f67b9553ef70682a03bae14539e9d745178f4d9d7294aa9b7b63c2e8f241"
+  },
+  "preserved": [
+    "HTTP endpoint handlers",
+    "listener/TLS/Cloudflare settings",
+    "model and transcription configuration",
+    "authentication scopes and session lifetime"
+  ],
+  "inference": "Ubuntu CPU only"
+}

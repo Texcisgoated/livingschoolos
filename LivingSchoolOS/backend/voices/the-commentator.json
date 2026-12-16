@@ -1,0 +1,11 @@
+{
+  "id": "feat_17_the_commentator",
+  "type": "preset",
+  "name": "The Commentator",
+  "instruct": "male, middle-aged, high pitch, british accent",
+  "language": "English",
+  "author": "VoiceStudio",
+  "license": "OpenRAIL-M",
+  "source_manifest": "https://github.com/VoiceStudio-Labs/voicestudio-gallery/blob/main/manifest.json",
+  "retrieved_date": "2026-12-11"
+}

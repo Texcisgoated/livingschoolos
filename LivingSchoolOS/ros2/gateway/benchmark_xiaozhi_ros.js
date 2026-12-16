@@ -1,0 +1,7 @@
+const fs=require('fs'),WebSocket=require('/home/emivisian/living-school-ai/node_modules/ws'),crypto=require('crypto');
+const key=fs.readFileSync('/home/emivisian/living-school-ai/auth/app.token','utf8').trim();
+const count=20, samples=[];let ws,sessionId,pending=new Map();
+function sendOne(i){const id=crypto.randomUUID(),started=Date.now();pending.set(id,{i,started});ws.send(JSON.stringify({type:'chat',id,session_id:sessionId,text:i%2?'What is two plus two?':'Give a short friendly greeting.',language:'en'}));}
+ws=new WebSocket('wss://127.0.0.1:9555/xiaozhi/v1/',{rejectUnauthorized:false,headers:{Authorization:'Bearer '+key}});
+ws.on('message',(x,b)=>{if(b)return;const m=JSON.parse(x.toString());if(m.type==='hello'){sessionId=m.session_id;sendOne(0);return;}if(m.type==='result'&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);samples.push({latency_ms:Date.now()-p.started,ai_ms:m.ai_ms,tts_ms:m.tts_ms});if(samples.length<count){sendOne(samples.length);}else{const vals=samples.map(x=>x.latency_ms).sort((a,b)=>a-b);const avg=a=>Math.round(samples.reduce((s,x)=>s+(x[a]||0),0)/samples.length);console.log(JSON.stringify({count:samples.length,median_ms:vals[Math.floor(vals.length/2)],p95_ms:vals[Math.floor(vals.length*.95)-1],max_ms:vals[vals.length-1],avg_ai_ms:avg('ai_ms'),avg_tts_ms:avg('tts_ms')}));process.exit(0);}}});
+ws.on('error',e=>{console.error(e.message);process.exit(1)});setTimeout(()=>{console.error('benchmark timeout',samples.length);process.exit(2)},180000);

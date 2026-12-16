@@ -1,0 +1,13 @@
+string request_id
+string session_id
+string text
+string language
+---
+bool accepted
+string answer
+string expression
+string language
+---
+string state
+string partial_text
+int64 elapsed_ms
