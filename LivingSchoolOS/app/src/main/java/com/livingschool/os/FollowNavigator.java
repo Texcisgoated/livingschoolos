@@ -12,6 +12,8 @@ public final class FollowNavigator {
     }
     /** Scales active follow outputs to 40% straight power and 70% while steering. */
     public static Output atConfiguredPower(Output output){float peak=Math.max(Math.abs(output.left),Math.abs(output.right));boolean turning=peak>0.001f&&(output.left*output.right<0f||Math.abs(output.left-output.right)>0.035f);float target=peak==0f?0f:turning?0.70f:0.40f;float scale=peak==0f?0f:target/peak;return new Output(output.left*scale,output.right*scale,output.reason);}
+    /** Remaps steering direction for the tablet front-camera follow orientation; throttle remains unchanged. */
+    public static Output swapLeftRight(Output output){return new Output(output.right,output.left,output.reason);}
     private boolean active,locked,lost;
     private int acquireCount;
     private float candidateX,lastX;

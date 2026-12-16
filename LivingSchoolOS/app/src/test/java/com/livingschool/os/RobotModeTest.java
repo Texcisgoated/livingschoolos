@@ -42,6 +42,10 @@ public class RobotModeTest {
         assertEquals(.40f,straight.left,.001f);assertEquals(.40f,straight.right,.001f);
         FollowNavigator.Output turn=FollowNavigator.atConfiguredPower(new FollowNavigator.Output(.18f,-.18f,"turn"));
         assertEquals(.70f,turn.left,.001f);assertEquals(-.70f,turn.right,.001f);
+        FollowNavigator.Output corrected=FollowNavigator.atConfiguredPower(FollowNavigator.swapLeftRight(turn));
+        assertEquals(-.70f,corrected.left,.001f);assertEquals(.70f,corrected.right,.001f);
+        FollowNavigator.Output reverse=FollowNavigator.swapLeftRight(new FollowNavigator.Output(-.4f,-.4f,"reverse"));
+        assertEquals(-.4f,reverse.left,.001f);assertEquals(-.4f,reverse.right,.001f);
     }
     @Test public void voiceTurnTiming(){
         assertEquals(1000,VoiceMovement.timedTurnDurationMs(90));
