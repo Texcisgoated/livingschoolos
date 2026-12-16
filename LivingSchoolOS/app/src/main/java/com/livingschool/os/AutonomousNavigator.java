@@ -1,79 +1,180 @@
 package com.livingschool.os;
 
-/** Stateful room exploration using a coarse sonar occupancy map and fixed safe maneuvers. */
+/**
+ * Memory-assisted obstacle avoidance & exploration navigator.
+ * Fuses previous 4-way ultrasonic readings into LocalEnvironmentMap so the robot
+ * chooses open, unexplored routes instead of bouncing in corners.
+ */
 public final class AutonomousNavigator {
     private enum Maneuver { NONE, REVERSE, LEFT, RIGHT }
-    private static final long TURN_HOLD_MS=950;
-    private static final long REVERSE_HOLD_MS=700;
-    private static final long EXPLORATION_LEG_MS=3200;
-    private static final float FRONT_BLOCKED_CM=55f;
-    private final ExplorationMap map=new ExplorationMap();
-    private Maneuver committed=Maneuver.NONE;
-    private long commitUntilMs,forwardSinceMs;
-    private boolean reverseThenTurn,preferLeft=true;
-    private float lastLeft,lastRight;
+
+    private final LocalEnvironmentMap envMap = new LocalEnvironmentMap();
+    private Maneuver committed = Maneuver.NONE;
+    private Maneuver lastTurn = Maneuver.NONE;
+    private long commitUntilMs;
+    private boolean reverseThenTurn;
+    private float appliedLeft, appliedRight;
+
+    private static final long MANEUVER_HOLD_MS = 1200;
 
     public static final class Output {
-        public final float left,right;
+        public final float left, right;
         public final String reason;
-        private Output(float l,float r,String why){left=l;right=r;reason=why;}
-        public boolean stopped(){return left==0f&&right==0f;}
+        private Output(float l, float r, String why) { left = l; right = r; reason = why; }
+        public boolean stopped() { return left == 0f && right == 0f; }
     }
 
-    public Output update(RobotTelemetry.Sample s,long now,boolean personPresent){return update(s,now,personPresent,false,null);}
-    public Output update(RobotTelemetry.Sample s,long now,boolean personPresent,boolean visualStuck){return update(s,now,personPresent,visualStuck,null);}
-    public Output update(RobotTelemetry.Sample s,long now,boolean personPresent,boolean visualStuck,Float yawDegrees){
-        if(s==null||!s.fresh(now)){lastLeft=lastRight=0;return stop("sensor sample stale; holding position");}
-        map.observe(s,now,lastLeft,lastRight,yawDegrees);
-        if(personPresent){committed=Maneuver.NONE;lastLeft=lastRight=0;return stop("person detected; holding and greeting");}
+    public LocalEnvironmentMap map() { return envMap; }
 
-        if(committed!=Maneuver.NONE){
-            if(!maneuverStillClear(s)){committed=Maneuver.NONE;reverseThenTurn=false;lastLeft=lastRight=0;return stop("planned route became unsafe; rescanning");}
-            if(now<commitUntilMs)return remember(maneuverOutput(committed,"continuing mapped "+committed.name().toLowerCase()));
-            Maneuver completed=committed;committed=Maneuver.NONE;lastLeft=lastRight=0;
-            if(completed==Maneuver.REVERSE&&reverseThenTurn){reverseThenTurn=false;Maneuver turn=bestTurn(s);if(turn==Maneuver.NONE)return stop("reverse complete; no verified clear turn");return begin(turn,now,"backed away; turning toward clearer mapped space");}
-            if(completed==Maneuver.LEFT||completed==Maneuver.RIGHT){forwardSinceMs=now;return stop("turn complete; continuing exploration");}
-        }
+    public void resetMap() { envMap.reset(); }
 
-        boolean frontBlocked=s.frontEcho&&s.frontCm<FRONT_BLOCKED_CM;
-        if(frontBlocked||visualStuck&&s.frontEcho&&s.frontCm<100f){
-            Maneuver turn=bestTurn(s);
-            if(turn!=Maneuver.NONE)return begin(turn,now,visualStuck?"front blocked and camera stalled; choosing a less-visited route":"front blocked; choosing clearest unexplored turn");
-            if(s.rearCm>45f)return begin(Maneuver.REVERSE,now,"front and side routes blocked; short safe reverse before rescanning",true);
-            lastLeft=lastRight=0;return stop("front blocked; no clear escape path");
-        }
-
-        if(forwardSinceMs==0)forwardSinceMs=now;
-        if(now-forwardSinceMs>=EXPLORATION_LEG_MS){
-            Maneuver frontier=bestTurn(s);
-            if(frontier!=Maneuver.NONE)return begin(frontier,now,"mapped straight leg complete; exploring a less-visited heading");
-            forwardSinceMs=now;
-        }
-
-        float forward=.18f;
-        if(s.frontEcho&&s.frontCm<95f)forward=.12f;
-        if(s.leftEcho&&s.leftCm<38f&&s.rightEcho&&s.rightCm<38f){lastLeft=lastRight=0;return stop("both side clearances narrow; holding for a new map sample");}
-        if(s.leftEcho&&s.leftCm<38f){return remember(new Output(forward,forward*.45f,"mapping and arcing away from left obstacle"));}
-        if(s.rightEcho&&s.rightCm<38f){return remember(new Output(forward*.45f,forward,"mapping and arcing away from right obstacle"));}
-        return remember(new Output(forward,forward,"mapping clear corridor; exploring forward"));
+    /** Call after scaling motor commands so dead-reckoning integrates real wheel power. */
+    public void noteAppliedCommand(float leftPower, float rightPower, long nowMs) {
+        appliedLeft = leftPower;
+        appliedRight = rightPower;
+        envMap.updateMotion(leftPower, rightPower, nowMs);
     }
 
-    private Maneuver bestTurn(RobotTelemetry.Sample s){
-        boolean leftClear=s.leftCm>=50f&&s.rightCm>=28f&&s.rearCm>=35f;
-        boolean rightClear=s.rightCm>=50f&&s.leftCm>=28f&&s.rearCm>=35f;
-        if(!leftClear&&!rightClear)return Maneuver.NONE;
-        float leftScore=leftClear?s.leftCm-map.visitsAhead(-90f,100f)*45f:Float.NEGATIVE_INFINITY;
-        float rightScore=rightClear?s.rightCm-map.visitsAhead(90f,100f)*45f:Float.NEGATIVE_INFINITY;
-        if(Math.abs(leftScore-rightScore)<8f){Maneuver choice=preferLeft?Maneuver.LEFT:Maneuver.RIGHT;preferLeft=!preferLeft;return leftClear&&rightClear?choice:leftClear?Maneuver.LEFT:Maneuver.RIGHT;}
-        return leftScore>rightScore?Maneuver.LEFT:Maneuver.RIGHT;
+    public Output update(RobotTelemetry.Sample s, long now, boolean personPresent) {
+        return update(s, now, personPresent, false);
     }
 
-    private boolean maneuverStillClear(RobotTelemetry.Sample s){switch(committed){case REVERSE:return s.rearCm>35f;case LEFT:return s.leftCm>25f&&s.rightCm>25f&&s.rearCm>30f;case RIGHT:return s.rightCm>25f&&s.leftCm>25f&&s.rearCm>30f;default:return true;}}
-    private Output begin(Maneuver m,long now,String why){return begin(m,now,why,false);}
-    private Output begin(Maneuver m,long now,String why,boolean turnAfter){committed=m;reverseThenTurn=turnAfter;commitUntilMs=now+(m==Maneuver.REVERSE?REVERSE_HOLD_MS:TURN_HOLD_MS);return remember(maneuverOutput(m,why));}
-    private Output maneuverOutput(Maneuver m,String why){switch(m){case REVERSE:return new Output(-.18f,-.18f,why+" · reverse power 40%");case LEFT:return new Output(-.14f,.14f,why+" · left turn power 70%");case RIGHT:return new Output(.14f,-.14f,why+" · right turn power 70%");default:return stop(why);}}
-    private Output remember(Output output){lastLeft=output.left;lastRight=output.right;return output;}
-    public String mapSummary(){return map.summary();}
-    public void reset(){committed=Maneuver.NONE;commitUntilMs=forwardSinceMs=0;reverseThenTurn=false;lastLeft=lastRight=0;map.reset();}
-    private Output stop(String reason){return new Output(0f,0f,reason);}
+    public Output update(RobotTelemetry.Sample s, long now, boolean personPresent, boolean visualStuck) {
+        if (s == null || !s.fresh(now)) {
+            reset();
+            return stop("sensor sample stale");
+        }
+        envMap.updateMotion(appliedLeft, appliedRight, now);
+        envMap.integrateSonar(s, now);
+
+        if (personPresent) {
+            reset();
+            return stop("person detected; greeting");
+        }
+
+        if (committed != Maneuver.NONE && now < commitUntilMs) {
+            if (!maneuverStillClear(s)) {
+                reset();
+                return stop("committed route became unsafe");
+            }
+            return maneuverOutput(committed, "continue committed " + committed.name().toLowerCase());
+        }
+
+        if (committed == Maneuver.REVERSE && reverseThenTurn) {
+            reverseThenTurn = false;
+            Maneuver turn = bestTurn(s);
+            if (turn == Maneuver.NONE) {
+                committed = Maneuver.NONE;
+                return stop("reverse complete; no clear turn");
+            }
+            committed = turn;
+            lastTurn = turn;
+            commitUntilMs = now + MANEUVER_HOLD_MS;
+            return stop("reverse complete; pause before committed turn");
+        }
+        committed = Maneuver.NONE;
+
+        if (s.frontCm < 60f || visualStuck) {
+            Maneuver choice = chooseEscape(s);
+            if (choice == Maneuver.NONE) return stop("front blocked; no clear escape route");
+            reverseThenTurn = choice == Maneuver.REVERSE && (bestTurn(s) != Maneuver.NONE);
+            committed = choice;
+            if (choice == Maneuver.LEFT || choice == Maneuver.RIGHT) lastTurn = choice;
+            commitUntilMs = now + MANEUVER_HOLD_MS;
+            return maneuverOutput(choice, visualStuck
+                    ? "camera scene stalled; turning toward open mapped space"
+                    : "front blocked; turning toward clearest unexplored route");
+        }
+
+        float speed = s.frontCm < 90f ? 0.10f : 0.18f;
+        if (s.leftCm < 38f) {
+            if (s.rightCm < 38f) return stop("both sides close");
+            return new Output(speed, speed * 0.45f, "left obstacle; arc right");
+        }
+        if (s.rightCm < 38f) {
+            return new Output(speed * 0.45f, speed, "right obstacle; arc left");
+        }
+
+        // Gentle frontier-exploration bias when corridor is wide open.
+        float leftScore = envMap.directionScore((float) (-Math.PI * 0.22), 120f);
+        float rightScore = envMap.directionScore((float) (Math.PI * 0.22), 120f);
+        float diff = rightScore - leftScore;
+        if (Math.abs(diff) > 3.5f && s.leftCm > 65f && s.rightCm > 65f) {
+            if (diff > 0f) return new Output(speed, speed * 0.80f, "exploring open right sector");
+            return new Output(speed * 0.80f, speed, "exploring open left sector");
+        }
+        return new Output(speed, speed, "path clear · mapping environment");
+    }
+
+    private Maneuver chooseEscape(RobotTelemetry.Sample s) {
+        float bestScore = -1e6f;
+        Maneuver choice = Maneuver.NONE;
+
+        boolean canLeft = s.leftCm >= 45f && s.rightCm >= 18f;
+        boolean canRight = s.rightCm >= 45f && s.leftCm >= 18f;
+        boolean canReverse = s.rearCm >= 45f;
+
+        if (canLeft) {
+            float score = s.leftCm * 0.08f + envMap.directionScore((float) (-Math.PI * 0.5), 140f);
+            if (lastTurn == Maneuver.RIGHT) score -= 1.2f; // anti-oscillation damping
+            if (score > bestScore) { bestScore = score; choice = Maneuver.LEFT; }
+        }
+        if (canRight) {
+            float score = s.rightCm * 0.08f + envMap.directionScore((float) (Math.PI * 0.5), 140f);
+            if (lastTurn == Maneuver.LEFT) score -= 1.2f;
+            if (score > bestScore) { bestScore = score; choice = Maneuver.RIGHT; }
+        }
+        if (canReverse && choice == Maneuver.NONE) {
+            choice = Maneuver.REVERSE;
+        } else if (canReverse && s.leftCm < 55f && s.rightCm < 55f) {
+            float revScore = s.rearCm * 0.06f + envMap.directionScore((float) Math.PI, 120f);
+            if (revScore > bestScore) choice = Maneuver.REVERSE;
+        }
+        return choice;
+    }
+
+    private Maneuver bestTurn(RobotTelemetry.Sample s) {
+        boolean canLeft = s.leftCm >= 45f && s.rightCm >= 18f;
+        boolean canRight = s.rightCm >= 45f && s.leftCm >= 18f;
+        if (canLeft && canRight) {
+            float leftScore = s.leftCm * 0.08f + envMap.directionScore((float) (-Math.PI * 0.5), 140f);
+            float rightScore = s.rightCm * 0.08f + envMap.directionScore((float) (Math.PI * 0.5), 140f);
+            return leftScore >= rightScore ? Maneuver.LEFT : Maneuver.RIGHT;
+        }
+        if (canLeft) return Maneuver.LEFT;
+        if (canRight) return Maneuver.RIGHT;
+        return Maneuver.NONE;
+    }
+
+    private boolean maneuverStillClear(RobotTelemetry.Sample s) {
+        switch (committed) {
+            case REVERSE:
+                return s.rearCm >= 30f;
+            case LEFT:
+                return s.leftCm >= 20f && s.rightCm >= 15f;
+            case RIGHT:
+                return s.rightCm >= 20f && s.leftCm >= 15f;
+            default:
+                return true;
+        }
+    }
+
+    private Output maneuverOutput(Maneuver m, String reason) {
+        switch (m) {
+            case REVERSE: return new Output(-0.18f, -0.18f, reason);
+            case LEFT:    return new Output(-0.14f, 0.14f, reason);
+            case RIGHT:   return new Output(0.14f, -0.14f, reason);
+            default:      return stop(reason);
+        }
+    }
+
+    public void reset() {
+        committed = Maneuver.NONE;
+        commitUntilMs = 0L;
+        reverseThenTurn = false;
+        appliedLeft = 0f;
+        appliedRight = 0f;
+    }
+
+    private Output stop(String reason) { return new Output(0f, 0f, reason); }
 }
