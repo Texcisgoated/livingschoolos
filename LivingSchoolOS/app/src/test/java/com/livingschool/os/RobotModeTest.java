@@ -28,12 +28,14 @@ public class RobotModeTest {
         RobotTelemetry.Sample s=ranges("120 cm");
         assertTrue(n.update(s,null,1000).stopped());
         for(int t=1000;t<=1400;t+=200)
-            assertTrue(n.update(s,new TabletVision.PersonPose(.75f,.9f,t),t).stopped());
-        FollowNavigator.Output o=n.update(s,new TabletVision.PersonPose(.75f,.9f,1600),1600);
+            assertTrue(n.update(s,new TabletVision.PersonPose(.75f,.9f,.5f,.6f,t),t).stopped());
+        FollowNavigator.Output o=n.update(s,new TabletVision.PersonPose(.75f,.9f,.5f,.6f,1600),1600);
         assertTrue(o.left>0&&o.right<0);
         assertTrue(n.update(s,null,1800).stopped());
-        assertTrue(n.update(ranges("25 cm"),new TabletVision.PersonPose(.75f,.9f,1900),1900).stopped());
-        assertTrue(n.update(null,new TabletVision.PersonPose(.75f,.9f,2000),2000).stopped());
+        assertTrue(n.update(ranges("25 cm"),new TabletVision.PersonPose(.75f,.9f,.5f,.6f,1900),1900).stopped());
+        assertTrue(n.update(ranges("35 cm"),new TabletVision.PersonPose(.75f,.9f,.5f,.6f,1950),1950).stopped());
+        assertTrue(n.update(ranges("NO ECHO"),new TabletVision.PersonPose(.75f,.9f,.5f,.6f,1975),1975).stopped());
+        assertTrue(n.update(null,new TabletVision.PersonPose(.75f,.9f,.5f,.6f,2000),2000).stopped());
     }
     @Test public void commands(){
         String[] words={"Turn left.","Turn right","Turn around!","turn three sixty","move forward","move backwards"};

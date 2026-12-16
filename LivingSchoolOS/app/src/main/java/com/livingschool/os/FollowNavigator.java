@@ -2,7 +2,9 @@ package com.livingschool.os;
 
 /** Low-speed person-follow controller. Range sensors own distance and obstacle safety. */
 public final class FollowNavigator {
-    private static final float MIN_FOLLOW_GAP_CM=60f;
+    // Hold a 40 cm sonar margin to keep the requested 30 cm minimum after
+    // sensor latency and braking distance. Unknown range is treated as unsafe.
+    private static final float MIN_FOLLOW_GAP_CM=40f;
     public static final class Output {
         public final float left,right; public final String reason;
         private Output(float l,float r,String why){left=l;right=r;reason=why;}
@@ -18,6 +20,7 @@ public final class FollowNavigator {
     public Output update(RobotTelemetry.Sample s,TabletVision.PersonPose p,long now){
         if(!active)return stop("follow disarmed");
         if(s==null||!s.fresh(now))return stop("waiting for fresh range sensors");
+        if(!s.frontEcho)return stop("front range unknown; holding position to protect 30 cm minimum gap");
         if(lost){start();return stop("looking for a person again");}
         boolean poseFresh=p!=null&&p.confidence>=.45f&&now-p.atMs<=700;
         if(!locked){
@@ -35,7 +38,7 @@ public final class FollowNavigator {
             lastX=p.centerX;lastPoseAt=p.atMs;filteredX=.55f*filteredX+.45f*p.centerX;
         }
         if(lastPoseAt==0||now-lastPoseAt>850){if(now-lastPoseAt>1800)lost=true;return stop(lost?"person lost; confirming again":"person temporarily out of view; stopped");}
-        if(s.frontEcho&&s.frontCm<=MIN_FOLLOW_GAP_CM)return stop("nearby person or obstacle inside "+Math.round(MIN_FOLLOW_GAP_CM)+" cm gap");
+        if(s.frontCm<=MIN_FOLLOW_GAP_CM)return stop("nearby person or obstacle inside "+Math.round(MIN_FOLLOW_GAP_CM)+" cm safety margin");
         if((s.leftEcho&&s.leftCm<28f)||(s.rightEcho&&s.rightCm<28f))return stop("nearby side obstacle; holding position");
         float error=filteredX-.5f;
         if(Math.abs(error)>.16f){
