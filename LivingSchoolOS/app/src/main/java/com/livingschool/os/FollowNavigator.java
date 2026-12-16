@@ -7,9 +7,11 @@ public final class FollowNavigator {
     private static final float MIN_FOLLOW_GAP_CM=40f;
     public static final class Output {
         public final float left,right; public final String reason;
-        private Output(float l,float r,String why){left=l;right=r;reason=why;}
+        public Output(float l,float r,String why){left=l;right=r;reason=why;}
         public boolean stopped(){return left==0f&&right==0f;}
     }
+    /** Scales active follow outputs to 40% straight power and 70% while steering. */
+    public static Output atConfiguredPower(Output output){float peak=Math.max(Math.abs(output.left),Math.abs(output.right));boolean turning=peak>0.001f&&(output.left*output.right<0f||Math.abs(output.left-output.right)>0.035f);float target=peak==0f?0f:turning?0.70f:0.40f;float scale=peak==0f?0f:target/peak;return new Output(output.left*scale,output.right*scale,output.reason);}
     private boolean active,locked,lost;
     private int acquireCount;
     private float candidateX,lastX;
@@ -45,13 +47,13 @@ public final class FollowNavigator {
             boolean right=error>0;
             float side=right?s.rightCm:s.leftCm;boolean sideEcho=right?s.rightEcho:s.leftEcho;
             if((sideEcho&&side<45f)||(s.rearEcho&&s.rearCm<45f))return stop("target off-center; nearby turn obstacle");
-            return right?new Output(.18f,-.18f,"turning right to center person · 18%"):new Output(-.18f,.18f,"turning left to center person · 18%");
+            return right?new Output(.18f,-.18f,"turning right to center person · 70%"):new Output(-.18f,.18f,"turning left to center person · 70%");
         }
         float speed=s.frontEcho?Math.max(.08f,Math.min(.18f,.08f+Math.max(0f,s.frontCm-MIN_FOLLOW_GAP_CM)*.0004f)):.16f;
         float steer=Math.max(-.35f,Math.min(.35f,error*1.25f));
         if((steer<-.04f&&s.leftEcho&&s.leftCm<40f)||(steer>.04f&&s.rightEcho&&s.rightCm<40f))return stop("steering side too close");
         float left=speed*(1f+steer),right=speed*(1f-steer),peak=Math.max(left,right);if(peak>.18f){left*=.18f/peak;right*=.18f/peak;}
-        return new Output(left,right,"following locked person · "+(s.frontEcho?"range "+Math.round(s.frontCm)+" cm":"no nearby sonar obstacle")+" · capped 18%");
+        return new Output(left,right,"following locked person · "+(s.frontEcho?"range "+Math.round(s.frontCm)+" cm":"no nearby sonar obstacle")+" · 40% forward speed");
     }
     private Output stop(String reason){return new Output(0f,0f,reason);}
 }

@@ -37,10 +37,22 @@ public class RobotModeTest {
         assertTrue(n.update(ranges("NO ECHO"),new TabletVision.PersonPose(.75f,.9f,.5f,.6f,1975),1975).stopped());
         assertTrue(n.update(null,new TabletVision.PersonPose(.75f,.9f,.5f,.6f,2000),2000).stopped());
     }
+    @Test public void followPowerScaling(){
+        FollowNavigator.Output straight=FollowNavigator.atConfiguredPower(new FollowNavigator.Output(.12f,.12f,"straight"));
+        assertEquals(.40f,straight.left,.001f);assertEquals(.40f,straight.right,.001f);
+        FollowNavigator.Output turn=FollowNavigator.atConfiguredPower(new FollowNavigator.Output(.18f,-.18f,"turn"));
+        assertEquals(.70f,turn.left,.001f);assertEquals(-.70f,turn.right,.001f);
+    }
+    @Test public void voiceTurnTiming(){
+        assertEquals(1000,VoiceMovement.timedTurnDurationMs(90));
+        assertEquals(2000,VoiceMovement.timedTurnDurationMs(180));
+        assertEquals(4000,VoiceMovement.timedTurnDurationMs(360));
+    }
     @Test public void commands(){
         String[] words={"Turn left.","Turn right","Turn around!","turn three sixty","move forward","move backwards"};
         String[] keys={"left","right","around","360","forward","back"};
         for(int i=0;i<words.length;i++)assertEquals(keys[i],VoicePhrase.parse(words[i]));
         assertEquals("",VoicePhrase.parse("do not turn around"));
+        assertEquals("stop",VoicePhrase.parse("Emergency stop!"));
     }
 }

@@ -4,6 +4,7 @@ final class VoicePhrase {
         if(phrase==null)return "";
         String p=phrase.toLowerCase(java.util.Locale.US).replaceAll("[^a-z0-9 ]"," ").trim().replaceAll("\\s+"," ");
         p=p.replaceFirst("^(please |could you |can you )+","");
+        if(p.equals("stop")||p.equals("stop robot")||p.equals("emergency stop"))return "stop";
         if(p.equals("move forward")||p.equals("go forward")||p.equals("forward"))return "forward";
         if(p.equals("move backwards")||p.equals("move back")||p.equals("move backward")||p.equals("go back")||p.equals("go backward")||p.equals("backward"))return "back";
         if(p.equals("turn right")||p.equals("turn to the right")||p.equals("right"))return "right";

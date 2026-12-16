@@ -28,7 +28,8 @@ public final class VoiceMovement {
         return false;
     }
     private void beginTimed(int d,long duration,String message){active=true;direction=d;started=SystemClock.elapsedRealtime();listener.status(message);command();tick=()->{if(!active)return;if(SystemClock.elapsedRealtime()-started>=duration){finish("Voice move complete");return;}command();main.postDelayed(tick,250);};main.postDelayed(tick,250);}
-    private void beginTurn(int d,float wanted,String message){active=true;direction=d;durationMs=Math.min(2400,Math.max(500,Math.round(wanted*1000f/180f)));started=SystemClock.elapsedRealtime();listener.status(message+" - timed turn at 70%; angle is approximate");command();tick=()->{if(!active)return;if(SystemClock.elapsedRealtime()-started>=durationMs){finish("Timed turn complete; verify final heading before another move");return;}command();main.postDelayed(tick,100);};main.postDelayed(tick,100);}
+    static long timedTurnDurationMs(float degrees){return Math.min(4800,Math.max(500,Math.round(degrees*2000f/180f)));}
+    private void beginTurn(int d,float wanted,String message){active=true;direction=d;durationMs=timedTurnDurationMs(wanted);started=SystemClock.elapsedRealtime();listener.status(message+" - timed turn at 70%; angle is approximate");command();tick=()->{if(!active)return;if(SystemClock.elapsedRealtime()-started>=durationMs){finish("Timed turn complete; verify final heading before another move");return;}command();main.postDelayed(tick,100);};main.postDelayed(tick,100);}
     private void command(){if(esp!=null)esp.sendDirection(direction,direction==1||direction==2?SPEED_STRAIGHT:SPEED_TURN);}
     public void stop(String reason){if(active)finish(reason);}
     private void finish(String message){active=false;if(tick!=null)main.removeCallbacks(tick);if(esp!=null)esp.sendDirection(9,0);listener.status(message);listener.finished();}
