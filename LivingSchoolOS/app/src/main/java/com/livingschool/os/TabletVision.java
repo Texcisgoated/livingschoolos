@@ -54,7 +54,7 @@ public final class TabletVision implements Camera.PreviewCallback {
         Camera.Size selected=null;for(Camera.Size z:p.getSupportedPreviewSizes()){if(z.width<=640&&z.height<=480&&(selected==null||z.width*z.height>selected.width*selected.height))selected=z;}
         if(selected==null)selected=p.getPreviewSize();p.setPreviewSize(selected.width,selected.height);width=selected.width;height=selected.height;c.setParameters(p);
         int display=((WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRotation();int degrees=display==Surface.ROTATION_90?90:display==Surface.ROTATION_180?180:display==Surface.ROTATION_270?270:0;
-        rotation=(info.orientation-degrees+360)%360;c.setDisplayOrientation(rotation);surface=new SurfaceTexture(0);c.setPreviewTexture(surface);
+        rotation=info.facing==Camera.CameraInfo.CAMERA_FACING_FRONT?(info.orientation+degrees)%360:(info.orientation-degrees+360)%360;c.setDisplayOrientation(rotation);surface=new SurfaceTexture(0);c.setPreviewTexture(surface);
         labeler=ImageLabeling.getClient(new ImageLabelerOptions.Builder().setConfidenceThreshold(0.45f).build());
         if(trackPerson){PoseDetectorOptions options=new PoseDetectorOptions.Builder().setDetectorMode(PoseDetectorOptions.STREAM_MODE).build();poseDetector=PoseDetection.getClient(options);}
         int bytes=width*height*ImageFormat.getBitsPerPixel(ImageFormat.NV21)/8;c.addCallbackBuffer(new byte[bytes]);c.setPreviewCallbackWithBuffer(this);camera=c;c.startPreview();listener.status("Rear camera ready · on-device labels",true);
